@@ -77,12 +77,15 @@ BASELINE_DIR="$REPO_ROOT/baseline"
 
 MODE=record
 SELF_TEST_22=0
+SELF_TEST_STOPPED=0
 WAIT_TICKS=40
 if [ "${1:-}" = "--check" ]; then
     MODE=check
 elif [ "${1:-}" = "--self-test-wait" ]; then
     SELF_TEST_22=1
     WAIT_TICKS=2
+elif [ "${1:-}" = "--self-test-stopped-count" ]; then
+    SELF_TEST_STOPPED=1
 fi
 
 if [ ! -x "$CL" ]; then
@@ -124,7 +127,15 @@ trap cleanup EXIT
 # --- observable helpers -----------------------------------------------------
 
 stopped_count() {
-    ps -eo pid,stat --no-headers 2>/dev/null | awk '$2 ~ /T/' | wc -l
+    ps -eo pid,stat,args --no-headers 2>/dev/null |
+        awk -v scratch="$SCRATCH" -v cl="$CL" \
+            -v busy="$BUSY" -v multi="$MULTI" \
+            '$2 ~ /T/ {
+                 if (index($0, scratch) > 0) { print $1; next }
+                 if (index($0, cl) > 0)     { print $1; next }
+                 if (index($0, busy) > 0)   { print $1; next }
+                 if (index($0, multi) > 0)  { print $1 }
+             }' | wc -l
 }
 
 sample_stopped_count() {
@@ -701,6 +712,23 @@ if [ "$SELF_TEST_22" -eq 1 ]; then
         exit 1
     fi
     echo "bounded wait self-test passed"
+    exit 0
+fi
+
+if [ "$SELF_TEST_STOPPED" -eq 1 ]; then
+    sleep 30 &
+    SELF_UNRELATED=$!
+    kill -STOP "$SELF_UNRELATED" 2>/dev/null
+    sleep 0.2
+    SELF_COUNT=$(stopped_count)
+    kill -CONT "$SELF_UNRELATED" 2>/dev/null
+    kill -KILL "$SELF_UNRELATED" 2>/dev/null
+    wait "$SELF_UNRELATED" 2>/dev/null
+    if [ "$SELF_COUNT" -ne 0 ]; then
+        echo "self-test: unrelated stopped process counted as $SELF_COUNT" >&2
+        exit 1
+    fi
+    echo "stopped count self-test passed"
     exit 0
 fi
 
