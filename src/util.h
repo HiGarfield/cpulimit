@@ -85,15 +85,6 @@ extern "C" {
  */
 void increase_priority(void);
 
-/* uClibc/uClibc-ng before 1.0.42 lacks getloadavg(); use sysinfo() there. */
-#if defined(__linux__) && defined(__UCLIBC__) && defined(__UCLIBC_MAJOR__) &&  \
-    defined(__UCLIBC_MINOR__) && defined(__UCLIBC_SUBLEVEL__) &&               \
-    ((__UCLIBC_MAJOR__ < 1) ||                                                 \
-     (__UCLIBC_MAJOR__ == 1 && __UCLIBC_MINOR__ == 0 &&                        \
-      __UCLIBC_SUBLEVEL__ < 42))
-#define CPULIMIT_IMPL_GETLOADAVG
-#endif
-
 /**
  * @brief Get system load averages.
  *
