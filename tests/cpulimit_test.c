@@ -12752,6 +12752,103 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
 }
 
 /**
+ * @brief A silent run ending on a scan and stranded member reports the scan
+ *
+ * @note limit_process() reports a scan failure itself only with -v. The
+ *       caller supplies that report in a silent run, but recognized only the
+ *       plain LIMIT_PROCESS_SCAN_FAILED code; the combined
+ *       SCAN_FAILED_AND_STRANDED code ended the run with just the stranded
+ *       warning. Drive the combined code through the limit seam and assert
+ *       that the scan diagnostic appears. Verified by mutation: removing the
+ *       combined status leaves capture empty.
+ */
+static void test_limiter_combined_scan_failure_reports_without_verbose(void) {
+    int err_pipe[2];
+    pid_t driver, waited;
+    int status = 0, exited, exit_code;
+    int assert_rc, seen;
+    size_t total = 0;
+    char *capture;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(struct cpulimit_cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result;
+        struct seam_proc *frame;
+
+        close(err_pipe[0]);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = (pid_t)1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_status_script[0] = LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED;
+        seam_limit_status_script_len = 1;
+
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(4096);
+    assert(capture != NULL);
+
+    while (total < 4095) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 4095 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    seen = strstr(capture, "Process group scan failed") != NULL;
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(seen);
+}
+
+/**
  * @brief A watching -e run must not end when it resolves to itself
  *
  * @note cpulimit must never signal itself, but that only ends one attempt:
@@ -21093,6 +21190,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
     RUN_TEST(test_non_lazy_scan_streak_breaks_on_no_target);
+    RUN_TEST(test_limiter_combined_scan_failure_reports_without_verbose);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
     RUN_TEST(test_non_verbose_scan_error_not_spammed);

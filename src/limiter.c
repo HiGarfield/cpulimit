@@ -283,8 +283,9 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         (*scan_failures)++;
     } else if (limit_status != LIMIT_PROCESS_OK &&
                (limit_status != LIMIT_PROCESS_NO_TARGET || lazy_mode)) {
-        if (limit_status == LIMIT_PROCESS_SCAN_FAILED) {
-            /* A silent lazy run must report its own scan failure. */
+        if (limit_status == LIMIT_PROCESS_SCAN_FAILED ||
+            limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
+            /* A silent run ending on a scan failure must report it. */
             if (!cfg->verbose) {
                 fprintf(
                     stderr,
