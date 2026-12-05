@@ -34,6 +34,42 @@ extern "C" {
 #include <time.h>
 
 /**
+ * @def PROCESS_SET_SCAN_NONE
+ * @brief No scan error was recorded by the last update.
+ */
+#define PROCESS_SET_SCAN_NONE 0
+
+/**
+ * @def PROCESS_SET_SCAN_CLOCK
+ * @brief The update clock read failed.
+ */
+#define PROCESS_SET_SCAN_CLOCK 1
+
+/**
+ * @def PROCESS_SET_SCAN_ALLOC
+ * @brief A process record or list node could not be allocated.
+ */
+#define PROCESS_SET_SCAN_ALLOC 2
+
+/**
+ * @def PROCESS_SET_SCAN_INIT
+ * @brief The process iterator could not be initialized.
+ */
+#define PROCESS_SET_SCAN_INIT 3
+
+/**
+ * @def PROCESS_SET_SCAN_CLOSE
+ * @brief The process iterator could not be closed cleanly.
+ */
+#define PROCESS_SET_SCAN_CLOSE 4
+
+/**
+ * @def PROCESS_SET_SCAN_TABLE
+ * @brief The process table read stopped on a hard error.
+ */
+#define PROCESS_SET_SCAN_TABLE 5
+
+/**
  * @struct process_set
  * @brief A monitored process and optionally its descendant tree.
  *
@@ -73,6 +109,11 @@ struct process_set {
      * @brief Non-zero when a scan found the target PID held by another process.
      */
     int target_replaced;
+
+    /**
+     * @brief PROCESS_SET_SCAN_* reason for the last failed update.
+     */
+    int scan_error;
 
     /**
      * @brief Non-zero to track descendants.
@@ -178,7 +219,8 @@ void forget_stopped_pid(struct process_set *proc_set, pid_t pid);
  * @return 0 on success, -1 on an iterator, clock or allocation error; the
  *         caller must then break its loop so cleanup can resume the group.
  *
- * @note A NULL proc_set returns 0 immediately.
+ * @note A NULL proc_set returns 0 immediately. On failure the reason is
+ *       stored in proc_set::scan_error for the caller to report.
  */
 int update_process_set(struct process_set *proc_set);
 

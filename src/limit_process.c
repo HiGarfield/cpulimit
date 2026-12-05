@@ -137,6 +137,36 @@ static double get_dynamic_time_slot(struct dynamic_time_slot_ctx *ctx) {
 }
 
 /**
+ * @brief Print the reason recorded by a failed process-set update.
+ *
+ * @param scan_error One of the PROCESS_SET_SCAN_* codes.
+ *
+ * @note Called at most once per scan-failure streak, and only with -v, so a
+ *       persistent error cannot spam a silent watch run.
+ */
+static void report_scan_error_detail(int scan_error) {
+    switch (scan_error) {
+    case PROCESS_SET_SCAN_CLOCK:
+        fprintf(stderr, "Reason: clock read failed\n");
+        break;
+    case PROCESS_SET_SCAN_ALLOC:
+        fprintf(stderr, "Reason: process record allocation failed\n");
+        break;
+    case PROCESS_SET_SCAN_INIT:
+        fprintf(stderr, "Reason: process iterator initialization failed\n");
+        break;
+    case PROCESS_SET_SCAN_CLOSE:
+        fprintf(stderr, "Reason: process iterator close failed\n");
+        break;
+    case PROCESS_SET_SCAN_TABLE:
+        fprintf(stderr, "Reason: process table read failed\n");
+        break;
+    default:
+        break;
+    }
+}
+
+/**
  * @brief Enforce a CPU usage limit on a process or process set.
  *
  * @param pid PID of the target.
@@ -211,6 +241,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
                     stderr,
                     "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
                     (long)pid);
+                report_scan_error_detail(proc_set.scan_error);
             }
             scan_failed = 1;
             break;

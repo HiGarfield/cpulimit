@@ -11520,6 +11520,16 @@ static int seam_clock_fails = 0;
 static int seam_clock_fail_on_call = 0;
 
 /**
+ * @brief Fail every get_current_time() call from this number on; 0 disables
+ */
+static int seam_clock_fail_after = 0;
+
+/**
+ * @brief Fail calls divisible by this modulus from seam_clock_fail_after on
+ */
+static int seam_clock_fail_modulus = 0;
+
+/**
  * @brief Number of get_current_time() calls made through the seam.
  */
 static int seam_clock_call_count = 0;
@@ -11675,6 +11685,8 @@ static void seam_reset(void) {
     seam_fail_sig = 0;
     seam_clock_fails = 0;
     seam_clock_fail_on_call = 0;
+    seam_clock_fail_after = 0;
+    seam_clock_fail_modulus = 0;
     seam_clock_call_count = 0;
     seam_init_fails = 0;
     seam_close_fails = 0;
@@ -12784,6 +12796,140 @@ static void test_get_process_start_time_reports_scan_error(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
     assert(report_count == 2);
+    free(capture);
+}
+
+/**
+ * @brief Repeated scan causes are not printed by a silent watch run
+ *
+ * @note update_process_set() used to print the clock failure on every
+ *       attempt, while the run only needs one user-facing line per streak.
+ *       The seam fails every third clock read, so three separate attempts
+ *       each hit the same error after their group was built. Verified by
+ *       restoring the per-attempt perror() produces three "get_current_time"
+ *       lines instead of none.
+ */
+static void test_non_verbose_scan_error_not_spammed(void) {
+    int err_pipe[2];
+    int announce_pipe[2];
+    int go_pipe[2];
+    pid_t driver, waited;
+    int assert_rc;
+    int status = 0, exited, exit_code;
+    int clock_lines, scan_lines;
+    ssize_t announced;
+    char announce;
+    char *capture;
+    size_t total = 0;
+    struct cpulimit_cfg cfg;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(announce_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(go_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(struct cpulimit_cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result;
+        struct seam_proc *frame;
+
+        close(err_pipe[0]);
+        close(announce_pipe[0]);
+        close(go_pipe[1]);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = (pid_t)1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_clock_fail_after = 3;
+        seam_clock_fail_modulus = 3;
+        seam_hook_sleep = 1;
+        seam_sleep_call = 3;
+        seam_sleep_announce_fd = announce_pipe[1];
+        seam_sleep_go_fd = go_pipe[0];
+
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(mode_result);
+    }
+    close(err_pipe[1]);
+    close(announce_pipe[1]);
+    close(go_pipe[0]);
+
+    capture = (char *)malloc(4096);
+    assert(capture != NULL);
+
+    alarm(30);
+    announced = read(announce_pipe[0], &announce, 1);
+    assert(announced == 1);
+    assert_rc = kill(driver, SIGTERM);
+    assert(assert_rc == 0);
+    announced = write(go_pipe[1], "G", 1);
+    assert(announced == 1);
+    alarm(0);
+    close(announce_pipe[0]);
+    close(go_pipe[1]);
+
+    while (total < 4095) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 4095 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    clock_lines = 0;
+    for (walk = strstr(capture, "get_current_time"); walk != NULL;
+         walk = strstr(walk + 1, "get_current_time")) {
+        clock_lines++;
+    }
+    scan_lines = 0;
+    for (walk = strstr(capture, "Process group scan failed"); walk != NULL;
+         walk = strstr(walk + 1, "Process group scan failed")) {
+        scan_lines++;
+    }
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(clock_lines == 0);
+    assert(scan_lines == 1);
     free(capture);
 }
 
@@ -15306,7 +15452,11 @@ int cpulimit_test_get_current_time(struct timespec *result_ts) {
     seam_clock_call_count++;
     if (seam_clock_fails ||
         (seam_clock_fail_on_call > 0 &&
-         seam_clock_call_count == seam_clock_fail_on_call)) {
+         seam_clock_call_count == seam_clock_fail_on_call) ||
+        (seam_clock_fail_after > 0 &&
+         seam_clock_call_count >= seam_clock_fail_after &&
+         (!seam_clock_fail_modulus ||
+          seam_clock_call_count % seam_clock_fail_modulus == 0))) {
         errno = EIO;
         return -1;
     }
@@ -20812,6 +20962,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
+    RUN_TEST(test_non_verbose_scan_error_not_spammed);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);

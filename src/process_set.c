@@ -190,7 +190,6 @@ static struct process *process_dup(const struct process *proc) {
     struct process *new_proc;
     new_proc = (struct process *)malloc(sizeof(struct process));
     if (new_proc == NULL) {
-        fprintf(stderr, "Memory allocation failed for duplicated process\n");
         return NULL;
     }
     /* memcpy avoids a 4 KiB stack temporary. */
@@ -496,14 +495,15 @@ int update_process_set(struct process_set *proc_set) {
     self_pid = getpid();
     target_replaced = 0;
     alloc_failed = 0;
+    proc_set->scan_error = PROCESS_SET_SCAN_NONE;
 
     if (get_current_time(&now) != 0) {
-        perror("get_current_time");
+        proc_set->scan_error = PROCESS_SET_SCAN_CLOCK;
         return -1;
     }
     scan_proc = (struct process *)malloc(sizeof(struct process));
     if (scan_proc == NULL) {
-        fprintf(stderr, "Memory allocation failed for scan_proc\n");
+        proc_set->scan_error = PROCESS_SET_SCAN_ALLOC;
         return -1;
     }
     elapsed_ms = timediff_in_ms(&now, &proc_set->last_update);
@@ -512,7 +512,7 @@ int update_process_set(struct process_set *proc_set) {
     filter.include_children = proc_set->include_children;
     filter.read_cmd = 0;
     if (init_process_iterator(&iter, &filter) != 0) {
-        fprintf(stderr, "Failed to initialize process iterator\n");
+        proc_set->scan_error = PROCESS_SET_SCAN_INIT;
         free(scan_proc);
         return -1;
     }
@@ -547,6 +547,7 @@ int update_process_set(struct process_set *proc_set) {
             proc = process_dup(scan_proc);
             if (proc == NULL) {
                 /* Abort the cycle so the caller resumes the group. */
+                proc_set->scan_error = PROCESS_SET_SCAN_ALLOC;
                 alloc_failed = 1;
                 break;
             }
@@ -555,12 +556,14 @@ int update_process_set(struct process_set *proc_set) {
             proc->cpu_time_ts = now;
             if (add_to_process_table(proc_set->proc_table, proc) != 0) {
                 free(proc);
+                proc_set->scan_error = PROCESS_SET_SCAN_ALLOC;
                 alloc_failed = 1;
                 break;
             }
             if (add_list_elem(proc_set->proc_list, proc) == NULL) {
                 /* Drop an orphaned record rather than leak it. */
                 delete_from_process_table(proc_set->proc_table, proc->pid);
+                proc_set->scan_error = PROCESS_SET_SCAN_ALLOC;
                 alloc_failed = 1;
                 break;
             }
@@ -570,6 +573,7 @@ int update_process_set(struct process_set *proc_set) {
                 NULL) {
                 if (add_list_elem(proc_set->proc_list, proc) == NULL) {
                     /* Abort the cycle; the record stays owned by proc_table. */
+                    proc_set->scan_error = PROCESS_SET_SCAN_ALLOC;
                     alloc_failed = 1;
                     break;
                 }
@@ -584,7 +588,7 @@ int update_process_set(struct process_set *proc_set) {
     free(scan_proc);
     close_ret = close_process_iterator(&iter);
     if (close_ret != 0) {
-        fprintf(stderr, "Failed to close process iterator\n");
+        proc_set->scan_error = PROCESS_SET_SCAN_CLOSE;
     }
 
     /* Purge stale entries only after a complete scan. */
@@ -603,6 +607,9 @@ int update_process_set(struct process_set *proc_set) {
     }
     if (scan_status == PROCESS_ITER_ERROR) {
         /* Fail the cycle rather than act on a partial process table. */
+        if (proc_set->scan_error == PROCESS_SET_SCAN_NONE) {
+            proc_set->scan_error = PROCESS_SET_SCAN_TABLE;
+        }
         return -1;
     }
 
