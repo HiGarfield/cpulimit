@@ -22,7 +22,8 @@
 #   COMMAND      the cpulimit invocation, with volatile paths collapsed
 #   EXIT_CODE    what waitpid() reported
 #   STOPPED_AFTER  number of processes left in state T when the run ended;
-#                 must be 0 for every scenario (requirement 17)
+#                 0 except for the deny_cont scenario, which strands them
+#                 on purpose
 #   STDOUT       normalized stdout
 #   STDERR       normalized stderr
 #
@@ -107,8 +108,8 @@ mkdir -p "$GEN"
 EC=0
 DESC=""
 EXTRA=""
-# Set by reap_artifacts: stopped processes observed before cleanup.
-LAST_STOPPED=0
+# Sampled once, right after the cpulimit run exits, before any cleanup.
+RUN_STOPPED=0
 
 cleanup() {
     rm -rf "$SCRATCH"
@@ -121,6 +122,10 @@ stopped_count() {
     ps -eo pid,stat --no-headers 2>/dev/null | awk '$2 ~ /T/' | wc -l
 }
 
+sample_stopped_count() {
+    RUN_STOPPED=$(stopped_count)
+}
+
 # Resume and then reap only the processes this script could have created, so
 # a leaked stopped process never poisons the next scenario.
 #
@@ -128,9 +133,6 @@ stopped_count() {
 # truncates comm to 15 bytes, so the multi-process load generator shows up as
 # "multi_process_b" and any match on its real name silently finds nothing.
 reap_artifacts() {
-    # Sample before cleaning: how many processes the run itself left stopped
-    # is behaviour worth recording, and the cleanup below would erase it.
-    LAST_STOPPED=$(stopped_count)
     # Only processes in state T are ever signalled, which keeps this from
     # touching a running process that merely mentions the same path: the
     # harness itself lives under a directory named cpulimit, so matching on
@@ -193,11 +195,10 @@ emit_snapshot() {
             echo "$EXTRA"
         fi
         echo "EXIT_CODE: $EC"
-        # Sampled before the harness cleaned up. A non-zero value is the
-        # process really being left stopped by that run and must stay equal
-        # across replays; scenario 19 is deliberately non-zero, because "can
-        # suspend but cannot resume" is exactly what it exercises.
-        echo "STOPPED_AFTER: $LAST_STOPPED"
+        # Sampled right after cpulimit exited, before the harness cleaned up.
+        # Scenario 19 is deliberately non-zero, because "can suspend but
+        # cannot resume" is exactly what it exercises.
+        echo "STOPPED_AFTER: $RUN_STOPPED"
         echo "STDOUT:"
         normalize_stream "$OUT"
         echo "STDERR:"
@@ -214,6 +215,7 @@ run_complete() {
     : > "$ERR"
     timeout 20 "$CL" "$@" >"$OUT" 2>"$ERR"
     EC=$?
+    sample_stopped_count
     reap_artifacts
 }
 
@@ -246,6 +248,7 @@ run_bounded() {
         wait "$_cpid"
         EC=$?
     fi
+    sample_stopped_count
     reap_artifacts
 }
 
@@ -261,6 +264,7 @@ run_preloaded() {
             "$CL" "$@" >"$OUT" 2>"$ERR"
     fi
     EC=$?
+    sample_stopped_count
     reap_artifacts
 }
 
@@ -334,6 +338,7 @@ sc_07_cmd_shebang_explicit() {
     : > "$ERR"
     timeout 20 "$CL" -l 50 -- "$_script" >"$OUT" 2>"$ERR"
     EC=$?
+    sample_stopped_count
     reap_artifacts
 }
 
@@ -347,6 +352,7 @@ sc_07b_cmd_shebang_bare() {
     PATH="$SCRATCH:$PATH" timeout 20 "$CL" -l 50 -- badshebang_bare.sh \
         >"$OUT" 2>"$ERR"
     EC=$?
+    sample_stopped_count
     reap_artifacts
 }
 
@@ -511,6 +517,7 @@ sc_19_hook_deny_cont() {
         wait "$_cpid"
         EC=$?
     fi
+    sample_stopped_count
     kill -KILL "$_mp" 2>/dev/null
     wait "$_mp" 2>/dev/null
     reap_artifacts
@@ -546,6 +553,7 @@ sc_20_hook_deny_stop() {
         wait "$_cpid"
         EC=$?
     fi
+    sample_stopped_count
     kill -KILL "$_mp" 2>/dev/null
     wait "$_mp" 2>/dev/null
     reap_artifacts
@@ -585,6 +593,7 @@ sc_21_hook_select_controllable() {
     kill -TERM "$_cpid" 2>/dev/null
     wait "$_cpid" 2>/dev/null
     EC=$?
+    sample_stopped_count
     EXTRA=$(selected_target_field "$_small" "$_large")
     kill -KILL "$_first" 2>/dev/null
     kill -KILL "$_second" 2>/dev/null
@@ -620,6 +629,7 @@ sc_22_hook_exe_nonlazy_eperm() {
     kill -TERM "$_cpid" 2>/dev/null
     wait "$_cpid" 2>/dev/null
     EC=$?
+    sample_stopped_count
     kill -KILL "$_bp" 2>/dev/null
     wait "$_bp" 2>/dev/null
     reap_artifacts
@@ -680,6 +690,7 @@ for name in $SCENARIOS; do
     EC=0
     DESC=""
     EXTRA=""
+    RUN_STOPPED=0
     : > "$OUT"
     : > "$ERR"
     sc_$name
