@@ -35,16 +35,6 @@ extern "C" {
 #include <sys/types.h>
 
 /**
- * @brief Reap the child without blocking on an error path.
- *
- * @param child_pid PID of the child to reap.
- *
- * @note The caller sends SIGCONT; a child that is still running is left to
- *       be reparented.
- */
-void reap_child_before_error_return(pid_t child_pid);
-
-/**
  * @brief Wait for the child to exit and collect its exit status.
  *
  * @param child_pid PID of the child to wait for.
@@ -55,9 +45,8 @@ void reap_child_before_error_return(pid_t child_pid);
  *
  * Polls with WNOHANG and maps death by signal to 128 + signal. After a quit
  * signal is forwarded, SIGKILL escalation is requested once, after
- * CHILD_KILL_TIMEOUT_MS. A clock failure resumes and reaps the child before
- * returning EXIT_FAILURE. If termination was already forwarded, the error
- * path escalates to SIGKILL and waits for the direct child.
+ * CHILD_KILL_TIMEOUT_MS. A clock failure resumes, escalates to SIGKILL and
+ * reaps the direct child before returning EXIT_FAILURE.
  */
 int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                               int signal_forwarded);

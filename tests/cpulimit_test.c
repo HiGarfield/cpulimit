@@ -16788,16 +16788,17 @@ static void test_child_wait_clock_failure_after_forward(void) {
  * @brief Test that collect_child_exit_status() resumes the child before
  *        bailing out on a get_current_time() failure
  *
- * @note The clock seam is forced to fail. On that path the only signal the
- *       function must emit is a SIGCONT to child_pid; with the seam active no
- *       real signal is delivered, so we assert on the recorded log. Without
- *       the fix it exits without signalling anything, so the assertion fails.
+ * @note The clock seam is forced to fail. On that path the function must
+ *       resume the child and then escalate to SIGKILL before reaping it; with
+ *       the seam active no real signal is delivered, so we assert on the
+ *       recorded log. Without either signal the corresponding assertion
+ *       fails.
  */
 static void test_child_wait_resumes_on_clock_failure(void) {
     pid_t child_pid, waited;
     struct cpulimit_cfg cfg;
     int log_pipe[2];
-    int status, count;
+    int status, count, kill_count;
     int assert_rc, assert_rc2;
     const pid_t target = (pid_t)SEAM_TARGET_PID;
 
@@ -16842,9 +16843,11 @@ static void test_child_wait_resumes_on_clock_failure(void) {
 
     count = seam_read_child_log(log_pipe[0]);
     close(log_pipe[0]);
-    /* The child must have been sent a resume before the bail-out. */
+    /* The child must have been resumed and escalated before the bail-out. */
     assert_rc = seam_count_signals(seam_child_log, count, target, SIGCONT);
     assert(assert_rc >= 1);
+    kill_count = seam_count_signals(seam_child_log, count, target, SIGKILL);
+    assert(kill_count >= 1);
 }
 
 /**
@@ -17023,19 +17026,17 @@ static void await_child_exit(pid_t pid) {
  *       which is only safe because the child is collected first -- returning
  *       while leaving it unreaped would be a zombie, which AGENTS.md forbids.
  *
- *       The reap is deliberately non-blocking until something has asked the
- *       child to stop (T2), so it can only collect a child that has already
- *       gone. The rendezvous below therefore lets the child exit first, and
- *       the reap still has to collect it: waitpid() afterwards must find
- *       nothing left. A child that is left running instead is the subject
- *       of test_child_wait_reap_does_not_block_before_quit().
+ *       The clock error escalates to SIGKILL before waiting, so even a child
+ *       that is still running is reaped. The rendezvous below lets this
+ *       child exit first, and the blocking reap still has to collect it:
+ *       waitpid() afterwards must find nothing left.
  *       Verified by mutation: dropping the reap makes the child zombie and
  *       the ECHILD assertion fail.
  */
 static void test_child_wait_reaps_child_on_clock_failure(void) {
     pid_t target, waited;
     struct cpulimit_cfg cfg;
-    int status, result, orphan;
+    int status, result, orphan, blocking_calls;
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.program_name = "test";
@@ -17049,11 +17050,6 @@ static void test_child_wait_reaps_child_on_clock_failure(void) {
         _exit(EXIT_SUCCESS);
     }
 
-    /*
-     * Wait for the child to really have exited before the failure is armed:
-     * the reap on that path is deliberately non-blocking (T2), so it can
-     * only collect a child that is already gone.
-     */
     await_child_exit(target);
 
     seam_reset();
@@ -17063,6 +17059,7 @@ static void test_child_wait_reaps_child_on_clock_failure(void) {
     test_mute_output();
     result = collect_child_exit_status(target, &cfg, 0);
     test_unmute_output();
+    blocking_calls = seam_waitpid_blocking_calls;
     seam_clock_fails = 0;
     seam_active = 0;
     seam_reset();
@@ -17071,29 +17068,27 @@ static void test_child_wait_reaps_child_on_clock_failure(void) {
     orphan = errno == ECHILD;
 
     assert(result == EXIT_FAILURE);
+    assert(blocking_calls >= 1);
     assert(waited < 0);
     assert(orphan);
 }
 
 /**
- * @brief The bail-out reap must not block before anything asked for it (T2)
+ * @brief A clock failure reaps a still-running child before returning (T2)
  *
  * @note collect_child_exit_status() gives up on its very first
- *       get_current_time() failure, at a point where nothing has asked the
- *       child to stop. Waiting for it there would turn a nearly unreachable
- *       error branch into a hang: "cpulimit -l 50 -- sleep 100000" would
- *       simply wait for the sleep to end. The child below is still running,
- *       which is exactly the case a blocking wait would get stuck on, so the
- *       reap has to take the single non-blocking answer and leave the child
- *       to the caller. Counting the two waitpid() forms is what proves it,
- *       and needs no timing assumption.
- *       Verified by mutation: blocking there makes the call wait for the
- *       child's own long sleep instead of returning.
+ *       get_current_time() failure, at a point where the child may still be
+ *       running. Leaving it for the caller would orphan it, so the error
+ *       path escalates to SIGKILL and waits for the direct child. The child
+ *       below sleeps far longer than the test, so only that escalation can
+ *       make the blocking reap finish; a subsequent WNOHANG must find no
+ *       child left. Verified by mutation: a non-blocking reap leaves the
+ *       child alive and the ECHILD assertion fails.
  */
-static void test_child_wait_reap_does_not_block_before_quit(void) {
+static void test_child_wait_reaps_running_child_on_clock_failure(void) {
     pid_t target, waited;
     struct cpulimit_cfg cfg;
-    int status, result;
+    int status, result, orphan, blocking_calls;
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.program_name = "test";
@@ -17115,40 +17110,39 @@ static void test_child_wait_reap_does_not_block_before_quit(void) {
     test_mute_output();
     result = collect_child_exit_status(target, &cfg, 0);
     test_unmute_output();
+    blocking_calls = seam_waitpid_blocking_calls;
     seam_clock_fails = 0;
 
     assert(result == EXIT_FAILURE);
-    /*
-     * Nothing asked the child to stop, so not a single blocking wait is
-     * allowed: the one reap has to be the non-blocking kind.
-     */
-    assert(seam_waitpid_blocking_calls == 0);
-    assert(seam_waitpid_wnohang_calls == 1);
+    assert(blocking_calls >= 1);
 
     seam_reset();
-    kill(target, SIGKILL);
-    waited = waitpid(target, &status, 0);
-    assert(waited == target);
+    waited = waitpid(target, &status, WNOHANG);
+    orphan = errno == ECHILD;
+    if (waited == 0) {
+        kill(target, SIGKILL);
+        waitpid(target, NULL, 0);
+    }
+    assert(waited < 0);
+    assert(orphan);
 }
 
 /**
- * @brief The bail-out reap must not block inside the polling loop either (T2)
+ * @brief A polling-loop clock failure also reaps the running child (T2)
  *
  * @note The second failure path sits in the polling loop, on a child that has
  *       not changed state yet and has still not been told to stop: the quit
  *       signal is only forwarded further down, and the caller need not have
- *       forwarded it either (signal_forwarded is 0 here). Blocking there has
- *       the same consequence as at the top of the function, so the reap has
- *       to stay non-blocking. The clock seam is made to fail on the second
- *       call only, which is what steers the run into this path instead of the
- *       one at the top of the function.
- *       Verified by mutation: blocking there makes the call wait for the
- *       child's own long sleep instead of returning.
+ *       forwarded it either (signal_forwarded is 0 here). The error path
+ *       still has to escalate and reap. The clock seam is made to fail on the
+ *       second call only, which is what steers the run into this path instead
+ *       of the one at the top of the function. Verified by mutation: a
+ *       non-blocking reap leaves the child alive and the ECHILD test fails.
  */
-static void test_child_wait_reap_does_not_block_in_poll(void) {
+static void test_child_wait_reaps_running_child_on_clock_failure_in_poll(void) {
     pid_t target, waited;
     struct cpulimit_cfg cfg;
-    int status, result;
+    int status, result, orphan, blocking_calls;
 
     memset(&cfg, 0, sizeof(cfg));
     cfg.program_name = "test";
@@ -17174,20 +17168,21 @@ static void test_child_wait_reap_does_not_block_in_poll(void) {
     test_mute_output();
     result = collect_child_exit_status(target, &cfg, 0);
     test_unmute_output();
+    blocking_calls = seam_waitpid_blocking_calls;
     seam_clock_fail_on_call = 0;
 
     assert(result == EXIT_FAILURE);
-    /*
-     * One poll plus the reap, both non-blocking: no blocking wait at all,
-     * because nothing has asked the child to stop.
-     */
-    assert(seam_waitpid_blocking_calls == 0);
-    assert(seam_waitpid_wnohang_calls == 2);
+    assert(blocking_calls >= 1);
 
     seam_reset();
-    kill(target, SIGKILL);
-    waited = waitpid(target, &status, 0);
-    assert(waited == target);
+    waited = waitpid(target, &status, WNOHANG);
+    orphan = errno == ECHILD;
+    if (waited == 0) {
+        kill(target, SIGKILL);
+        waitpid(target, NULL, 0);
+    }
+    assert(waited < 0);
+    assert(orphan);
 }
 
 /**
@@ -19760,7 +19755,7 @@ static void test_limit_process_scan_failed_and_stranded(void);
 static void test_send_signal_clears_state_only_for_sigcont(void);
 
 /* test, which is defined later (next to main()). */
-static void test_reap_before_error_return_does_not_block(void);
+static void test_clock_error_reaps_child_ignoring_term(void);
 
 /* test, which is defined later (next to the other record tests). */
 static void test_record_stopped_pid_reports_undo_failure(void);
@@ -19813,7 +19808,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_command_mode_reports_stopped_limiting);
     RUN_TEST(test_command_mode_reports_stranded_run);
 
-    RUN_TEST(test_reap_before_error_return_does_not_block);
+    RUN_TEST(test_clock_error_reaps_child_ignoring_term);
     RUN_TEST(test_stopped_pids_record_does_not_duplicate);
     RUN_TEST(test_record_stopped_pid_reports_undo_failure);
     RUN_TEST(test_record_stopped_pid_undo_skips_recycled_pid);
@@ -20394,50 +20389,63 @@ static void test_limit_process_scan_failed_and_stranded(void) {
 }
 
 /**
- * @brief reap_child_before_error_return() must not block on a child ignoring
- *        the termination signal
+ * @brief A clock failure reaps a child that ignores SIGTERM
  *
- * @note The reap helper is non-blocking (WNOHANG), so an internal
- *       error branch can no longer hang on a child that ignores SIGTERM -- the
- *       forwarded signal is ineffective and this path skips the polling loop's
- *       SIGKILL escalation. Fork a child that ignores SIGTERM and sleeps,
- *       drive the reap, and assert it returns well before the child would
- *       exit. Restoring the old blocking waitpid() makes the call wait for the
- *       child, so the elapsed time would approach the sleep and the assertion
- *       would fail. The still-running child is killed afterwards; under the
- *       fix it is only reparented to init when this process exits.
+ * @note The error path cannot rely on the child honoring a soft signal,
+ *       because it skips the polling loop's timeout. Fork a child that
+ *       ignores SIGTERM and sleeps, drive a clock failure through
+ *       collect_child_exit_status(), and assert a blocking reap completes
+ *       well before the child would exit on its own. Restoring the old
+ *       non-blocking reap leaves the child alive and the ECHILD test fails.
  */
-static void test_reap_before_error_return_does_not_block(void) {
-    pid_t child;
+static void test_clock_error_reaps_child_ignoring_term(void) {
+    pid_t child, waited;
+    struct cpulimit_cfg cfg;
     struct timespec before, after;
-    int status;
+    int status, result, orphan, blocking_calls;
     int assert_rc;
+    double elapsed;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.cpu_limit = 0.5;
 
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        /* wait for this to finish. */
+        alarm(30);
         signal(SIGTERM, SIG_IGN);
         sleep(30);
         _exit(0);
     }
 
+    seam_reset();
+    seam_clock_fails = 1;
     assert_rc = get_current_time(&before);
     assert(assert_rc == 0);
-    /* The resume is what the production caller does before the reap. */
-    kill(child, SIGCONT);
-    reap_child_before_error_return(child);
+    test_mute_output();
+    result = collect_child_exit_status(child, &cfg, 0);
+    test_unmute_output();
+    blocking_calls = seam_waitpid_blocking_calls;
+    seam_clock_fails = 0;
     assert_rc = get_current_time(&after);
     assert(assert_rc == 0);
+    elapsed = (double)(after.tv_sec - before.tv_sec) +
+              (double)(after.tv_nsec - before.tv_nsec) / 1000000000.0;
 
-    /* Non-blocking: returned in well under the child's sleep. */
-    assert((double)(after.tv_sec - before.tv_sec) +
-               (double)(after.tv_nsec - before.tv_nsec) / 1000000000.0 <
-           5.0);
+    seam_reset();
+    waited = waitpid(child, &status, WNOHANG);
+    orphan = errno == ECHILD;
+    if (waited == 0) {
+        kill(child, SIGKILL);
+        waitpid(child, NULL, 0);
+    }
 
-    /* Clean up the still-running child (reparented to init under the fix). */
-    kill(child, SIGKILL);
-    waitpid(child, &status, 0);
+    assert(result == EXIT_FAILURE);
+    assert(blocking_calls >= 1);
+    assert(elapsed < 5.0);
+    assert(waited < 0);
+    assert(orphan);
 }
 
 /**
@@ -20739,8 +20747,8 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_child_wait_clock_failure_after_forward);
     RUN_TEST(test_child_wait_resumes_on_clock_failure);
     RUN_TEST(test_child_wait_reaps_child_on_clock_failure);
-    RUN_TEST(test_child_wait_reap_does_not_block_before_quit);
-    RUN_TEST(test_child_wait_reap_does_not_block_in_poll);
+    RUN_TEST(test_child_wait_reaps_running_child_on_clock_failure);
+    RUN_TEST(test_child_wait_reaps_running_child_on_clock_failure_in_poll);
     RUN_TEST(test_child_wait_escalates_sigkill_once);
     RUN_TEST(test_sleep_timespec_returns_early_on_signal);
     /* Deterministic timing seam tests */
