@@ -12642,6 +12642,116 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
 }
 
 /**
+ * @brief A non-scan attempt breaks a watching run's scan-failure streak
+ *
+ * @note A streak is consecutive scan failures. An attempt that ends without
+ *       one (here NO_TARGET) clears the condition, so a later failure starts
+ *       a new streak and must be reported again in a silent run. The script
+ *       fails, misses the target, fails, then ends the run; the old code kept
+ *       the streak across NO_TARGET and printed only the first line.
+ *       Verified by mutation: removing the reset leaves report_count at 1.
+ */
+static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
+    int err_pipe[2];
+    pid_t driver, waited;
+    int status = 0, exited, exit_code;
+    int assert_rc;
+    int report_count;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(struct cpulimit_cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result, prior_ok;
+        struct seam_proc *frame;
+
+        close(err_pipe[0]);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = (pid_t)1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_status_script[0] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script[1] = LIMIT_PROCESS_NO_TARGET;
+        seam_limit_status_script[2] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script[3] = LIMIT_PROCESS_STRANDED;
+        seam_limit_status_script_len = 4;
+
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        prior_ok = seam_limit_prior_failures[0] == 0 &&
+                   seam_limit_prior_failures[1] == 1 &&
+                   seam_limit_prior_failures[2] == 0 &&
+                   seam_limit_prior_failures[3] == 1;
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(prior_ok && mode_result == EXIT_FAILURE ? EXIT_SUCCESS
+                                                      : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(4096);
+    assert(capture != NULL);
+
+    while (total < 4095) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 4095 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    report_count = 0;
+    for (walk = strstr(capture, "Process group scan failed"); walk != NULL;
+         walk = strstr(walk + 1, "Process group scan failed")) {
+        report_count++;
+    }
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief A watching -e run must not end when it resolves to itself
  *
  * @note cpulimit must never signal itself, but that only ends one attempt:
@@ -20982,6 +21092,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode_waits_without_target);
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
+    RUN_TEST(test_non_lazy_scan_streak_breaks_on_no_target);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
     RUN_TEST(test_non_verbose_scan_error_not_spammed);

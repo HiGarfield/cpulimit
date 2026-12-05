@@ -265,7 +265,9 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         }
     }
 
-    if (limit_status == LIMIT_PROCESS_OK) {
+    /* Any attempt without a scan failure ends the failure streak. */
+    if (limit_status != LIMIT_PROCESS_SCAN_FAILED &&
+        limit_status != LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
         *scan_failures = 0;
     }
 
@@ -326,11 +328,13 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
         int resolved = resolve_target(cfg, pid_mode, lazy_mode, &found_pid);
 
         if (resolved == TARGET_UNCONTROLLABLE || resolved == TARGET_NOT_FOUND) {
+            scan_failures = 0;
             if (lazy_mode) {
                 exit_status = EXIT_FAILURE;
             }
         } else if (found_pid == getpid()) {
             /* Never limit cpulimit itself; a watch run keeps looking. */
+            scan_failures = 0;
             if (lazy_mode || cfg->verbose) {
                 fprintf(stderr,
                         "Error: target process %ld is cpulimit itself%s\n",
@@ -342,6 +346,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
         } else if (!pid_mode &&
                    process_has_other_name(found_pid, cfg->exe_name)) {
             /* -e may have matched a recycled PID. */
+            scan_failures = 0;
             handle_stale_target(cfg, lazy_mode, found_pid, &exit_status);
         } else {
             limit_and_resume_target(cfg, lazy_mode, found_pid, &exit_status,
