@@ -12475,6 +12475,143 @@ static void test_non_verbose_watch_miss_is_silent(void) {
 }
 
 /**
+ * @brief A silent watching run reports each scan-failure streak once
+ *
+ * @note A scan failure after the group was built only ends one attempt: the
+ *       run keeps resolving the target and must say so once when the streak
+ *       starts, even without -v. The script below fails twice, succeeds once
+ *       and fails again; the parking wait is the fourth one, so the second
+ *       streak is already complete when the parent ends the run. Verified by
+ *       mutation: dropping the caller-side diagnostic leaves capture empty.
+ */
+static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
+    int err_pipe[2];
+    int announce_pipe[2];
+    int go_pipe[2];
+    pid_t driver, waited;
+    int assert_rc;
+    int status = 0, exited, exit_code;
+    int report_count;
+    ssize_t announced;
+    char announce;
+    char *capture;
+    size_t total = 0;
+    struct cpulimit_cfg cfg;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(announce_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(go_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(struct cpulimit_cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result, prior_ok;
+        struct seam_proc *frame;
+
+        close(err_pipe[0]);
+        close(announce_pipe[0]);
+        close(go_pipe[1]);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = (pid_t)1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_status_script[0] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script[1] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script[2] = LIMIT_PROCESS_OK;
+        seam_limit_status_script[3] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script_len = 4;
+        seam_hook_sleep = 1;
+        seam_sleep_call = 4;
+        seam_sleep_announce_fd = announce_pipe[1];
+        seam_sleep_go_fd = go_pipe[0];
+
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        prior_ok = seam_limit_prior_failures[0] == 0 &&
+                   seam_limit_prior_failures[1] == 1 &&
+                   seam_limit_prior_failures[2] == 2 &&
+                   seam_limit_prior_failures[3] == 0;
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(prior_ok && mode_result == EXIT_SUCCESS ? EXIT_SUCCESS
+                                                      : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+    close(announce_pipe[1]);
+    close(go_pipe[0]);
+
+    capture = (char *)malloc(4096);
+    assert(capture != NULL);
+
+    alarm(30);
+    announced = read(announce_pipe[0], &announce, 1);
+    assert(announced == 1);
+    assert_rc = kill(driver, SIGTERM);
+    assert(assert_rc == 0);
+    announced = write(go_pipe[1], "G", 1);
+    assert(announced == 1);
+    alarm(0);
+    close(announce_pipe[0]);
+    close(go_pipe[1]);
+
+    while (total < 4095) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 4095 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    report_count = 0;
+    for (walk = strstr(capture, "Process group scan failed"); walk != NULL;
+         walk = strstr(walk + 1, "Process group scan failed")) {
+        report_count++;
+    }
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief Read a descriptor to EOF, then close it
  *
  * @param fd Descriptor to drain
@@ -20488,6 +20625,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode_pid_not_found);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_waits_without_target);
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
+    RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);

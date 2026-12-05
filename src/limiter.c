@@ -271,6 +271,13 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
 
     /* A failed scan ends a lazy run but only an attempt of a watching run. */
     if (limit_status == LIMIT_PROCESS_SCAN_FAILED && !lazy_mode) {
+        /* The limiter reports a verbose streak; cover a silent watch here. */
+        if (*scan_failures == 0 && !cfg->verbose) {
+            fprintf(
+                stderr,
+                "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
+                (long)found_pid);
+        }
         (*scan_failures)++;
     } else if (limit_status != LIMIT_PROCESS_OK &&
                (limit_status != LIMIT_PROCESS_NO_TARGET || lazy_mode)) {
