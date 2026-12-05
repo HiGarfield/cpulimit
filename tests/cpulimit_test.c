@@ -327,13 +327,17 @@ static void test_mute_output(void) {
  * the runner prints afterwards must not be flushed into /dev/null with them.
  */
 static void test_unmute_output(void) {
+    int close_ret;
+
     /* Discarded for the same reason as in test_mute_output(). */
     fflush(stdout);
     fflush(stderr);
     (void)dup2(test_muted_stdout, STDOUT_FILENO);
     (void)dup2(test_muted_stderr, STDERR_FILENO);
-    assert(close(test_muted_stdout) == 0);
-    assert(close(test_muted_stderr) == 0);
+    close_ret = close(test_muted_stdout);
+    assert(close_ret == 0);
+    close_ret = close(test_muted_stderr);
+    assert(close_ret == 0);
     test_muted_stdout = -1;
     test_muted_stderr = -1;
 }
@@ -4518,6 +4522,7 @@ static void test_cli_long_option_missing_arg_names_long_form(void) {
     struct cpulimit_cfg cfg;
     int fd, saved_stderr, ret;
     const char *read_line;
+    const char *pid_hit, *short_hit;
     FILE *stream;
 
     fd = mkstemp(path);
@@ -4558,8 +4563,10 @@ static void test_cli_long_option_missing_arg_names_long_form(void) {
     ret = unlink(path);
     assert(ret == 0);
 
-    assert(strstr(first_line, "--pid") != NULL);
-    assert(strstr(first_line, "'-p'") == NULL);
+    pid_hit = strstr(first_line, "--pid");
+    short_hit = strstr(first_line, "'-p'");
+    assert(pid_hit != NULL);
+    assert(short_hit == NULL);
 }
 
 /**
@@ -7018,7 +7025,7 @@ static void test_process_set_keeps_suspension_flag_on_reuse(void) {
 static void test_process_set_fills_in_unknown_start_time(void) {
     struct process_set proc_set;
     pid_t idle_pid, waited;
-    int ret, idle_status;
+    int ret, idle_status, matches;
     struct process *tracked;
     double known_start;
 
@@ -7034,13 +7041,15 @@ static void test_process_set_fills_in_unknown_start_time(void) {
     tracked = find_in_process_table(proc_set.proc_table, idle_pid);
     assert(tracked != NULL);
     known_start = tracked->start_time;
-    assert(!start_time_matches(known_start, UNKNOWN_START_TIME));
+    matches = start_time_matches(known_start, UNKNOWN_START_TIME);
+    assert(!matches);
 
     /* Pretend the reading that built this entry had no start time. */
     tracked->start_time = UNKNOWN_START_TIME;
     ret = update_process_set(&proc_set);
     assert(ret == 0);
-    assert(start_time_matches(tracked->start_time, known_start));
+    matches = start_time_matches(tracked->start_time, known_start);
+    assert(matches);
 
     ret = close_process_set(&proc_set);
     assert(ret == 0);
@@ -9177,7 +9186,7 @@ static void test_limiter_command_mode_skips_unusable_path_entry(void) {
     struct cpulimit_cfg cfg;
     char *args[2];
     size_t dir_size = 48, path_size = 48 * 2 + 2;
-    int len, exit_code;
+    int len, exit_code, remove_ret;
 
     /*
      * All three buffers are heap-allocated: the frames of the helpers
@@ -9240,8 +9249,10 @@ static void test_limiter_command_mode_skips_unusable_path_entry(void) {
 
     remove_test_script(dir_a, name);
     remove_test_script(dir_b, name);
-    assert(rmdir(dir_a) == 0);
-    assert(rmdir(dir_b) == 0);
+    remove_ret = rmdir(dir_a);
+    assert(remove_ret == 0);
+    remove_ret = rmdir(dir_b);
+    assert(remove_ret == 0);
 
     free(path_value);
     free(dir_b);
@@ -9269,7 +9280,7 @@ static void test_limiter_command_mode_skips_bad_shebang_path_entry(void) {
     struct cpulimit_cfg cfg;
     char *args[2];
     size_t dir_size = 48, path_size = 48 * 2 + 2;
-    int len, exit_code;
+    int len, exit_code, remove_ret;
 
     dir_a = (char *)malloc(dir_size);
     dir_b = (char *)malloc(dir_size);
@@ -9307,8 +9318,10 @@ static void test_limiter_command_mode_skips_bad_shebang_path_entry(void) {
 
     remove_test_script(dir_a, name);
     remove_test_script(dir_b, name);
-    assert(rmdir(dir_a) == 0);
-    assert(rmdir(dir_b) == 0);
+    remove_ret = rmdir(dir_a);
+    assert(remove_ret == 0);
+    remove_ret = rmdir(dir_b);
+    assert(remove_ret == 0);
 
     free(path_value);
     free(dir_b);
@@ -9397,7 +9410,8 @@ static void test_limiter_command_mode_skips_non_regular_path_entry(void) {
      * ambiguous error and continues after the looping candidate fails its
      * stat() check. Keep both documented libc behaviors under test.
      */
-    assert(rmdir(entry) == 0);
+    rc = rmdir(entry);
+    assert(rc == 0);
     rc = symlink(entry, entry);
     assert(rc == 0);
     exit_code = run_command_mode_with_path(&cfg, path_value, NULL, &owned);
@@ -9413,11 +9427,15 @@ static void test_limiter_command_mode_skips_non_regular_path_entry(void) {
     assert(exit_code == loop_exit_code);
 
     remove_test_script(dir_a, name);
-    assert(unlink(entry) == 0);
+    rc = unlink(entry);
+    assert(rc == 0);
     remove_test_script(dir_c, name);
-    assert(rmdir(dir_a) == 0);
-    assert(rmdir(dir_b) == 0);
-    assert(rmdir(dir_c) == 0);
+    rc = rmdir(dir_a);
+    assert(rc == 0);
+    rc = rmdir(dir_b);
+    assert(rc == 0);
+    rc = rmdir(dir_c);
+    assert(rc == 0);
     free((void *)args);
     free(name);
     free(entry);
@@ -18377,6 +18395,7 @@ static void test_process_set_never_signals_pid_one(void) {
     struct process *init_member;
     struct seam_proc *frame;
     struct list_node *node;
+    const struct list_node *added;
     size_t i;
     int ret;
 
@@ -18403,7 +18422,8 @@ static void test_process_set_never_signals_pid_one(void) {
     init_member->start_time = UNKNOWN_START_TIME;
     ret = add_to_process_table(proc_set.proc_table, init_member);
     assert(ret == 0);
-    assert(add_list_elem(proc_set.proc_list, init_member) != NULL);
+    added = add_list_elem(proc_set.proc_list, init_member);
+    assert(added != NULL);
 
     process_set_send_signal(&proc_set, SIGSTOP, 0);
 
@@ -19483,6 +19503,7 @@ static void test_process_set_cont_skips_recycled_descendant(void) {
     struct seam_proc *frames =
         (struct seam_proc *)malloc(2 * sizeof(struct seam_proc));
     const double base = 1000.0, recycled = 2000.0;
+    size_t member_count;
     int ret, cont_before, cont_after, child_stops;
 
     assert(frames != NULL);
@@ -19501,7 +19522,8 @@ static void test_process_set_cont_skips_recycled_descendant(void) {
     seam_active = 1;
     ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
     assert(ret == 0);
-    assert(process_set_member_count(&proc_set) == 2);
+    member_count = process_set_member_count(&proc_set);
+    assert(member_count == 2);
 
     seam_start_time_idx = 0;
     seam_start_time_count = 2;
