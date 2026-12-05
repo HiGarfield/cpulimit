@@ -92,12 +92,13 @@ interchangeable; only the trailing link flag differs per platform
 
 ### Output
 
-Without `-v`, cpulimit prints nothing while it runs: no statistics, no
-progress, and no warning about a condition it recovers from on its own — a
-target that has not appeared yet, a process that refuses to be signalled, or a
-scan that failed once and is retried. The one exception is the error that ends
-the run, and it is printed once: for example a lazy run whose target does not
-exist, or a process left stopped that only `kill -CONT` can recover.
+Without `-v`, cpulimit prints no statistics or progress. It stays silent
+while a target has not appeared yet or refuses to be signalled. A non-lazy
+`-e` watch prints one line when a group scan fails and again when a failure
+recurs after an attempt without a scan failure; the watch keeps looking.
+Errors that end a run are also printed once: for example a lazy run whose
+target does not exist, a scan failure that ends a lazy run, or a process left
+stopped that only `kill -CONT` can recover.
 
 With `-v`, all of it is reported, including the per-cycle progress that a
 silent run withholds. Bad command-line arguments and their usage message are
