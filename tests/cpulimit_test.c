@@ -12700,18 +12700,20 @@ static void test_limiter_non_lazy_self_keeps_waiting(void) {
  *
  * @note get_process_start_time() returns UNKNOWN for both a completed scan
  *       without a match and a scan that stopped on a hard error. The latter
- *       must still produce a diagnostic; otherwise callers cannot tell an
- *       exhausted retry from a broken process table. Verified by mutation:
- *       removing the report leaves the captured stderr empty.
+ *       must still produce a diagnostic, but a non-verbose run must not print
+ *       the same line on every poll. Three consecutive failures produce one
+ *       line, a clean scan ends the streak, and the next failure produces a
+ *       second line. Verified by mutation: removing the report leaves the
+ *       capture empty; removing the gate prints four lines instead of two.
  */
 static void test_get_process_start_time_reports_scan_error(void) {
     int err_pipe[2];
     pid_t child, waited;
     int assert_rc;
-    int status, exited, exit_code;
+    int status, exited, exit_code, report_count;
     size_t total = 0;
     char *capture;
-    const char *hit;
+    const char *walk;
 
     assert_rc = pipe(err_pipe);
     assert(assert_rc == 0);
@@ -12722,22 +12724,35 @@ static void test_get_process_start_time_reports_scan_error(void) {
     assert(child >= 0);
     if (child == 0) {
         double start;
-        int dup_result;
+        int dup_result, ok;
 
         close(err_pipe[0]);
         seam_reset();
         seam_active = 1;
-        seam_next_process_fails = 1;
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
         if (dup_result < 0) {
             _exit(EXIT_FAILURE);
         }
         close(err_pipe[1]);
+
+        seam_next_process_fails = 1;
         start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        ok = start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME;
+        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
+        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
+
+        seam_reset();
+        seam_active = 1;
+        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
+
+        seam_next_process_fails = 1;
+        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
         close(STDERR_FILENO);
-        _exit(start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME
-                  ? EXIT_SUCCESS
-                  : EXIT_FAILURE);
+        _exit(ok ? EXIT_SUCCESS : EXIT_FAILURE);
     }
     close(err_pipe[1]);
 
@@ -12760,11 +12775,15 @@ static void test_get_process_start_time_reports_scan_error(void) {
     assert(waited == child);
     exited = WIFEXITED(status);
     exit_code = WEXITSTATUS(status);
-    hit = strstr(capture, "Failed to read start time");
+    report_count = 0;
+    for (walk = strstr(capture, "Failed to read start time"); walk != NULL;
+         walk = strstr(walk + 1, "Failed to read start time")) {
+        report_count++;
+    }
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(hit != NULL);
+    assert(report_count == 2);
     free(capture);
 }
 

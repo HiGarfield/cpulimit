@@ -361,8 +361,9 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter);
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
  * @note Used to confirm a PID still names the same process. A hard scan
- *       error is reported and still yields UNKNOWN_START_TIME. A failed
- *       iterator close is reported but does not change the reading.
+ *       error is reported once per streak and still yields
+ *       UNKNOWN_START_TIME. A failed iterator close is reported but does not
+ *       change the reading.
  */
 double get_process_start_time(pid_t pid);
 

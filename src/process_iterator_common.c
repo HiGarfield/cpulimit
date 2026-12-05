@@ -32,6 +32,9 @@
 #include <string.h>
 #include <sys/types.h>
 
+/* One hard-error report per streak keeps non-verbose runs from spamming. */
+static int start_time_scan_error_reported = 0;
+
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
  *
@@ -91,8 +94,9 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
  * @note Used to confirm a PID still names the same process. A hard scan
- *       error is reported and still yields UNKNOWN_START_TIME. A failed
- *       iterator close is reported but does not change the reading.
+ *       error is reported once per streak and still yields
+ *       UNKNOWN_START_TIME. A failed iterator close is reported but does not
+ *       change the reading.
  */
 double get_process_start_time(pid_t pid) {
     struct process_iterator iter;
@@ -123,9 +127,16 @@ double get_process_start_time(pid_t pid) {
         scan_rc = get_next_process(&iter, proc);
     }
     if (scan_rc == PROCESS_ITER_ERROR) {
-        fprintf(stderr,
+        if (!start_time_scan_error_reported) {
+            fprintf(
+                stderr,
                 "Failed to read start time for PID %ld: process scan error\n",
                 (long)pid);
+            start_time_scan_error_reported = 1;
+        }
+    } else {
+        /* A completed scan ends the streak, so a later error is new. */
+        start_time_scan_error_reported = 0;
     }
     /* A failed close does not change the reading already taken. */
     if (close_process_iterator(&iter) != 0) {
