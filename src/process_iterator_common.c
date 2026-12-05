@@ -90,7 +90,8 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @param pid PID to query.
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
- * @note Used to confirm a PID still names the same process. A failed
+ * @note Used to confirm a PID still names the same process. A hard scan
+ *       error is reported and still yields UNKNOWN_START_TIME. A failed
  *       iterator close is reported but does not change the reading.
  */
 double get_process_start_time(pid_t pid) {
@@ -98,6 +99,7 @@ double get_process_start_time(pid_t pid) {
     struct process_filter filter;
     struct process *proc;
     double result = UNKNOWN_START_TIME;
+    int scan_rc;
 
     if (pid <= 0) {
         return UNKNOWN_START_TIME;
@@ -112,11 +114,18 @@ double get_process_start_time(pid_t pid) {
         free(proc);
         return UNKNOWN_START_TIME;
     }
-    while (get_next_process(&iter, proc) == 0) {
+    scan_rc = get_next_process(&iter, proc);
+    while (scan_rc == 0) {
         if (proc->pid == pid) {
             result = proc->start_time;
             break;
         }
+        scan_rc = get_next_process(&iter, proc);
+    }
+    if (scan_rc == PROCESS_ITER_ERROR) {
+        fprintf(stderr,
+                "Failed to read start time for PID %ld: process scan error\n",
+                (long)pid);
     }
     /* A failed close does not change the reading already taken. */
     if (close_process_iterator(&iter) != 0) {

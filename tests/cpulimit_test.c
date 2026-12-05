@@ -12696,6 +12696,79 @@ static void test_limiter_non_lazy_self_keeps_waiting(void) {
 }
 
 /**
+ * @brief A hard process-table error during a start-time probe is reported
+ *
+ * @note get_process_start_time() returns UNKNOWN for both a completed scan
+ *       without a match and a scan that stopped on a hard error. The latter
+ *       must still produce a diagnostic; otherwise callers cannot tell an
+ *       exhausted retry from a broken process table. Verified by mutation:
+ *       removing the report leaves the captured stderr empty.
+ */
+static void test_get_process_start_time_reports_scan_error(void) {
+    int err_pipe[2];
+    pid_t child, waited;
+    int assert_rc;
+    int status, exited, exit_code;
+    size_t total = 0;
+    char *capture;
+    const char *hit;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        double start;
+        int dup_result;
+
+        close(err_pipe[0]);
+        seam_reset();
+        seam_active = 1;
+        seam_next_process_fails = 1;
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+        close(STDERR_FILENO);
+        _exit(start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME
+                  ? EXIT_SUCCESS
+                  : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    hit = strstr(capture, "Failed to read start time");
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(hit != NULL);
+    free(capture);
+}
+
+/**
  * @brief Read a descriptor to EOF, then close it
  *
  * @param fd Descriptor to drain
@@ -20719,6 +20792,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
+    RUN_TEST(test_get_process_start_time_reports_scan_error);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);
