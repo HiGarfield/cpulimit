@@ -11167,6 +11167,11 @@ static NOINLINE_USED void test_invoke_indirect(void (*test_fn)(void)) {
 #define SEAM_LOADAVG 0.1
 
 /**
+ * @brief Start time used by scripts that must drive real stop/resume cycles
+ */
+#define SEAM_KNOWN_START_TIME 1000.0
+
+/**
  * @brief Value the fake random() returns
  *
  * limit_process() turns it into a jitter factor of 0.95 + value / 10000,
@@ -11477,6 +11482,10 @@ static int seam_start_time_count = 0;
  * @brief Next entry of @ref seam_start_time_queue to serve.
  */
 static int seam_start_time_idx = 0;
+/**
+ * @brief Reading served when @ref seam_start_time_queue is exhausted.
+ */
+static double seam_start_time_default = UNKNOWN_START_TIME;
 
 /**
  * @brief Allocate all seam storage areas
@@ -11742,6 +11751,7 @@ static void seam_reset(void) {
     seam_child_log_len = 0;
     seam_start_time_idx = 0;
     seam_start_time_count = 0;
+    seam_start_time_default = UNKNOWN_START_TIME;
     memset(seam_frames, 0, SEAM_MAX_FRAMES * sizeof(*seam_frames));
     memset(seam_frame_len, 0, sizeof(seam_frame_len));
     memset(seam_signals, 0, SEAM_MAX_SIGNALS * sizeof(*seam_signals));
@@ -15792,8 +15802,8 @@ int cpulimit_test_get_current_time(struct timespec *result_ts) {
  * implementation. While active it drains a dedicated queue rather than the
  * process-iterator seam, so the extra bookkeeping read -e mode performs does
  * not steal a snapshot frame from iterator-driven tests. An empty queue
- * yields UNKNOWN_START_TIME, the safe "cannot compare" fallback that never
- * suppresses a closing resume.
+ * yields seam_start_time_default, which is UNKNOWN_START_TIME unless a
+ * script arms a known identity for stop/resume cycles.
  */
 /* cppcheck-suppress unusedFunction */
 double cpulimit_test_get_process_start_time(pid_t pid) {
@@ -15803,7 +15813,7 @@ double cpulimit_test_get_process_start_time(pid_t pid) {
     if (seam_start_time_idx < seam_start_time_count) {
         return seam_start_time_queue[seam_start_time_idx++];
     }
-    return UNKNOWN_START_TIME;
+    return seam_start_time_default;
 }
 
 /**
@@ -16239,9 +16249,10 @@ static int seam_run_smoke_limit(void) {
      * hands to the code under test, so they must not be indeterminate.
      */
     memset(visible, 0, sizeof(struct seam_proc));
-    visible[0].start_time = UNKNOWN_START_TIME;
+    visible[0].start_time = SEAM_KNOWN_START_TIME;
 
     seam_reset();
+    seam_start_time_default = SEAM_KNOWN_START_TIME;
     for (cycle = 0; cycle < SEAM_SMOKE_CYCLES; cycle++) {
         visible[0].pid = (pid_t)SEAM_TARGET_PID;
         visible[0].ppid = (pid_t)1;
@@ -16319,10 +16330,11 @@ static int seam_run_group_limit(int reuse_cycle, int fail_call) {
     /* are copied out by the iterator and must not be indeterminate. */
     memset(both, 0, sizeof(struct seam_proc) * 2);
     memset(target_only, 0, sizeof(struct seam_proc) * 1);
-    both[0].start_time = UNKNOWN_START_TIME;
-    both[1].start_time = UNKNOWN_START_TIME;
-    target_only[0].start_time = UNKNOWN_START_TIME;
+    both[0].start_time = SEAM_KNOWN_START_TIME;
+    both[1].start_time = SEAM_KNOWN_START_TIME;
+    target_only[0].start_time = SEAM_KNOWN_START_TIME;
     seam_reset();
+    seam_start_time_default = SEAM_KNOWN_START_TIME;
     seam_fail_call = fail_call;
     seam_fail_errno = ESRCH;
     both[0].pid = (pid_t)SEAM_TARGET_PID;
@@ -16931,9 +16943,10 @@ static pid_t seam_fork_scripted_limiter(int sleep_call, int announce_fd,
     assert(frame != NULL);
     /* are copied out by the iterator and must not be indeterminate. */
     memset(frame, 0, sizeof(struct seam_proc));
-    frame[0].start_time = UNKNOWN_START_TIME;
+    frame[0].start_time = SEAM_KNOWN_START_TIME;
 
     seam_reset();
+    seam_start_time_default = SEAM_KNOWN_START_TIME;
     for (cycle = 0; cycle < SEAM_SMOKE_CYCLES; cycle++) {
         frame[0].pid = (pid_t)SEAM_TARGET_PID;
         frame[0].ppid = (pid_t)1;
@@ -19682,6 +19695,64 @@ static void test_process_set_resume_skips_stopped_recycled_pid(void) {
 }
 
 /**
+ * @brief a member with no known identity must not receive SIGSTOP
+ *
+ * @note A member discovered with UNKNOWN_START_TIME used to bypass the whole
+ *       PID-reuse check. A recycled PID could then be stopped even though no
+ *       known identity proved it was still the tracked process. The test
+ *       covers both a readable replacement and an unreadable current identity.
+ */
+static void test_process_set_stop_skips_unknown_identity(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = 4245;
+    const double recycled = 2000.0;
+    int assert_rc, stop_before, stop_recycled, stop_unknown;
+    assert(frame != NULL);
+
+    seam_reset();
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = UNKNOWN_START_TIME;
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+
+    assert_rc = init_process_set(&proc_set, child, 0);
+    assert(assert_rc == 0);
+    stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGSTOP);
+
+    /* A known replacement proves the original PID owner is gone. */
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = recycled;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_recycled = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                       child, SIGSTOP);
+
+    /* An unreadable current identity cannot authorize SIGSTOP either. */
+    seam_start_time_idx = 0;
+    seam_start_time_count = 0;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_unknown = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                      child, SIGSTOP);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    free(frame);
+
+    assert(stop_recycled == stop_before);
+    assert(stop_unknown == stop_before);
+}
+
+/**
  * @brief a recycled current member must not receive SIGSTOP or SIGCONT
  *
  * @note The scan that puts a member in the group runs a work quantum before
@@ -20432,6 +20503,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_resume_skips_recycled_pid);
     RUN_TEST(test_process_set_resume_skips_stopped_recycled_pid);
     RUN_TEST(test_process_set_stop_skips_recycled_pid);
+    RUN_TEST(test_process_set_stop_skips_unknown_identity);
     RUN_TEST(test_process_set_cont_skips_recycled_descendant);
     RUN_TEST(test_process_set_reports_replaced_target);
     RUN_TEST(test_limit_process_prefers_replacement_over_scan_failure);

@@ -795,6 +795,7 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
         /* Confirm the PID identity before sending SIGSTOP or SIGCONT. */
         if (sig == SIGSTOP || sig == SIGCONT) {
             double signal_start, expected_start;
+            int expected_known, signal_known;
             const struct stopped_pid_record *record = NULL;
             signal_start = get_process_start_time(pid);
             expected_start = proc->start_time;
@@ -806,12 +807,18 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
                     expected_start = record->start_time;
                 }
             }
-            /* SIGSTOP fails closed when a known identity cannot be read. */
-            if (!start_time_matches(expected_start, UNKNOWN_START_TIME) &&
-                ((sig == SIGSTOP &&
-                  start_time_matches(signal_start, UNKNOWN_START_TIME)) ||
-                 (!start_time_matches(signal_start, UNKNOWN_START_TIME) &&
-                  !start_time_matches(signal_start, expected_start)))) {
+            expected_known =
+                !start_time_matches(expected_start, UNKNOWN_START_TIME);
+            signal_known =
+                !start_time_matches(signal_start, UNKNOWN_START_TIME);
+            /*
+             * SIGSTOP fails closed unless both identities are known and
+             * equal. SIGCONT still goes out when an identity is unreadable,
+             * because leaving a suspended member stopped is worse.
+             */
+            if ((sig == SIGSTOP && (!expected_known || !signal_known)) ||
+                (expected_known && signal_known &&
+                 !start_time_matches(signal_start, expected_start))) {
                 /* The process suspended by us no longer owns this PID. */
                 if (sig == SIGCONT) {
                     proc->suspended_by_us = 0;
