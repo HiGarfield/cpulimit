@@ -522,7 +522,7 @@ sc_20_hook_deny_stop() {
         skip_scenario "hook not built"
         return
     fi
-    DESC="cpulimit -l 50 -p <TARGET> with hook MODE=deny_stop (global)"
+    DESC="cpulimit -l 50 -i -p <TARGET> with hook MODE=deny_stop (global)"
     : > "$OUT"
     : > "$ERR"
     "$MULTI" 2 >/dev/null 2>&1 &
