@@ -89,7 +89,7 @@ if [ ! -x "$BUSY" ] || [ ! -x "$MULTI" ]; then
     exit 2
 fi
 
-# The injection hook is required only by scenarios 18-22; build it on demand
+# The injection hook is required only by scenarios 17-22; build it on demand
 # and continue without it rather than failing the whole run, reporting the
 # gap at the end.
 HOOK_READY=0
@@ -469,6 +469,24 @@ sc_16_sigkill_escalation() {
     reap_artifacts
 }
 
+# Injection: /proc directory reads fail, so the process table scan is hard.
+sc_17_hook_readdir_error() {
+    if [ "$HOOK_READY" -eq 0 ]; then
+        skip_scenario "hook not built"
+        return
+    fi
+    "$BUSY" 30 >/dev/null 2>&1 &
+    _bp=$!
+    sleep 1
+    DESC="cpulimit -l 50 -p <TARGET> with hook MODE=fail_readdir"
+    : > "$OUT"
+    : > "$ERR"
+    run_preloaded fail_readdir "" -l 50 -p "$_bp"
+    kill -KILL "$_bp" 2>/dev/null
+    wait "$_bp" 2>/dev/null
+    reap_artifacts
+}
+
 # Injection: the target exists but every signal to it fails.
 sc_18_hook_eperm_all() {
     if [ "$HOOK_READY" -eq 0 ]; then
@@ -671,6 +689,7 @@ SCENARIOS="
 15b_signal_term
 15c_signal_hup
 16_sigkill_escalation
+17_hook_readdir_error
 18_hook_eperm_all
 19_hook_deny_cont
 20_hook_deny_stop
@@ -725,12 +744,12 @@ reap_artifacts
 if [ "$MODE" = record ]; then
     echo "baseline written to $BASELINE_DIR ($(echo "$SCENARIOS" | wc -w) scenarios)"
     if [ "$HOOK_READY" -eq 0 ]; then
-        echo "NOTE: hook.so could not be built; scenarios 18-22 are recorded as skipped"
+        echo "NOTE: hook.so could not be built; scenarios 17-22 are recorded as skipped"
     fi
 else
     echo "replayed: $PASSED equal, $FAILED differing"
     if [ "$HOOK_READY" -eq 0 ]; then
-        echo "NOTE: hook.so could not be built; scenarios 18-22 not exercised"
+        echo "NOTE: hook.so could not be built; scenarios 17-22 not exercised"
     fi
     if [ "$FAILED" -ne 0 ]; then
         exit 1

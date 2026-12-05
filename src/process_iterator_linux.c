@@ -330,9 +330,9 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         dir_entry = readdir(iter->proc_dir);
         if (dir_entry == NULL) {
             if (errno != 0) {
-                /* errno still carries the readdir() failure. */
+                /* A directory-stream failure is never a completed scan. */
                 iter->end_of_processes = 1;
-                return classify_process_read_error();
+                return PROCESS_ITER_ERROR;
             }
             break;
         }

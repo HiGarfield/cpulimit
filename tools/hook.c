@@ -26,9 +26,9 @@
  * not resumed, and the choice between two same-named processes when only one
  * of them is controllable.
  *
- * It interposes kill() only. Nothing else in the process image is touched,
- * and a call that the current configuration does not select is forwarded to
- * the real implementation unchanged.
+ * It interposes kill() and readdir() only. Nothing else in the process image
+ * is touched, and a call that the current configuration does not select is
+ * forwarded to the real implementation unchanged.
  *
  * Configuration comes from the environment so the same object serves every
  * injection scenario:
@@ -43,6 +43,7 @@
  *   deny_cont  only SIGCONT fails; SIGSTOP still works, leaving the target
  *              suspended with no way to resume it
  *   deny_stop  only SIGSTOP fails
+ *   fail_readdir  every directory read fails with EINVAL
  *
  * Build: gcc -shared -fPIC -o hook.so hook.c -ldl
  */
@@ -51,6 +52,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <signal.h>
@@ -128,3 +130,78 @@ int kill(pid_t pid, int sig) {
     }
     return real_kill(pid, sig);
 }
+
+/**
+ * @brief Interposed readdir() implementing the process-table failure mode
+ *
+ * @param dirp Directory stream to read
+ * @return The next entry, or NULL with EINVAL when fail_readdir is armed
+ *
+ * A selected failure is a hard table-level error, not a skipped PID entry.
+ * Every unselected call is forwarded to the real readdir() unchanged.
+ */
+static int hook_readdir_fails(void) {
+    const char *mode;
+
+    mode = getenv("CPULIMIT_HOOK_MODE");
+    return mode != NULL && strcmp(mode, "fail_readdir") == 0;
+}
+
+struct dirent *readdir(DIR *dirp) {
+    static struct dirent *(*real_readdir)(DIR *) = NULL;
+
+    if (real_readdir == NULL) {
+        union {
+            void *obj;
+            struct dirent *(*fn)(DIR *);
+        } pun;
+
+        pun.obj = dlsym(RTLD_NEXT, "readdir");
+        real_readdir = pun.fn;
+        if (real_readdir == NULL) {
+            errno = ENOSYS;
+            return NULL;
+        }
+    }
+
+    if (hook_readdir_fails()) {
+        errno = EINVAL;
+        return NULL;
+    }
+    return real_readdir(dirp);
+}
+
+#ifdef __GLIBC__
+/**
+ * @brief Interposed readdir64() used by _FILE_OFFSET_BITS=64 builds
+ *
+ * @param dirp Directory stream to read
+ * @return The next entry, or NULL with EINVAL when fail_readdir is armed
+ *
+ * glibc redirects readdir() to readdir64() for large-file builds, so both
+ * symbols need the same failure policy.
+ */
+struct dirent64 *readdir64(DIR *dirp) {
+    static struct dirent64 *(*real_readdir64)(DIR *) = NULL;
+
+    if (real_readdir64 == NULL) {
+        union {
+            void *obj;
+            struct dirent64 *(*fn)(DIR *);
+        } pun;
+
+        pun.obj = dlsym(RTLD_NEXT, "readdir64");
+        real_readdir64 = pun.fn;
+        if (real_readdir64 == NULL) {
+            errno = ENOSYS;
+            return NULL;
+        }
+    }
+
+    if (hook_readdir_fails()) {
+        errno = EINVAL;
+        return NULL;
+    }
+    return real_readdir64(dirp);
+}
+#endif
