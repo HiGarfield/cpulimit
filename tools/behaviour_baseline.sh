@@ -76,8 +76,13 @@ HOOK_SO="$SCRIPT_DIR/hook.so"
 BASELINE_DIR="$REPO_ROOT/baseline"
 
 MODE=record
+SELF_TEST_22=0
+WAIT_TICKS=40
 if [ "${1:-}" = "--check" ]; then
     MODE=check
+elif [ "${1:-}" = "--self-test-wait" ]; then
+    SELF_TEST_22=1
+    WAIT_TICKS=2
 fi
 
 if [ ! -x "$CL" ]; then
@@ -124,6 +129,22 @@ stopped_count() {
 
 sample_stopped_count() {
     RUN_STOPPED=$(stopped_count)
+}
+
+wait_for_pid_bounded() {
+    _wait_pid=$1
+    _wait_tick=0
+    while kill -0 "$_wait_pid" 2>/dev/null && [ "$_wait_tick" -lt "$WAIT_TICKS" ]; do
+        sleep 0.5
+        _wait_tick=$((_wait_tick + 1))
+    done
+    if kill -0 "$_wait_pid" 2>/dev/null; then
+        kill -KILL "$_wait_pid" 2>/dev/null
+        wait "$_wait_pid" 2>/dev/null
+        return 124
+    fi
+    wait "$_wait_pid"
+    return $?
 }
 
 # Resume and then reap only the processes this script could have created, so
@@ -645,7 +666,7 @@ sc_22_hook_exe_nonlazy_eperm() {
     _cpid=$!
     sleep 3
     kill -TERM "$_cpid" 2>/dev/null
-    wait "$_cpid" 2>/dev/null
+    wait_for_pid_bounded "$_cpid"
     EC=$?
     sample_stopped_count
     kill -KILL "$_bp" 2>/dev/null
@@ -660,6 +681,28 @@ skip_scenario() {
     EC=0
     EXTRA="SKIPPED: $1"
 }
+
+if [ "$SELF_TEST_22" -eq 1 ]; then
+    SELF_DIR=$(mktemp -d)
+    printf '#!/bin/sh\ntrap "" TERM\nexec sleep 30\n' > "$SELF_DIR/cpulimit"
+    printf '#!/bin/sh\nexec sleep 30\n' > "$SELF_DIR/busy"
+    chmod +x "$SELF_DIR/cpulimit" "$SELF_DIR/busy"
+    CL="$SELF_DIR/cpulimit"
+    BUSY="$SELF_DIR/busy"
+    MULTI="$SELF_DIR/busy"
+    HOOK_READY=1
+    OUT="$SELF_DIR/stdout"
+    ERR="$SELF_DIR/stderr"
+    sc_22_hook_exe_nonlazy_eperm
+    SELF_RC=$EC
+    rm -rf "$SELF_DIR"
+    if [ "$SELF_RC" -ne 124 ]; then
+        echo "self-test: expected timeout status 124, got $SELF_RC" >&2
+        exit 1
+    fi
+    echo "bounded wait self-test passed"
+    exit 0
+fi
 
 SCENARIOS="
 01_cmd_busy
