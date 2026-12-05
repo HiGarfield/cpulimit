@@ -13025,6 +13025,89 @@ static void test_get_process_start_time_reports_scan_error(void) {
 }
 
 /**
+ * @brief Iterator close failures from start-time reads are reported per streak
+ *
+ * @note get_process_start_time() runs on every member of every policing
+ *       round, so an unconditional close diagnostic could flood stderr. The
+ *       test closes cleanly once, fails three times, closes cleanly again and
+ *       fails once more; exactly two lines must reach stderr. Verified by
+ *       mutation: removing the gate prints four lines instead of two.
+ */
+static void test_get_process_start_time_close_error_once_per_streak(void) {
+    int err_pipe[2];
+    pid_t child, waited;
+    int assert_rc;
+    int status, exited, exit_code, report_count;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result;
+
+        close(err_pipe[0]);
+        seam_reset();
+        seam_active = 1;
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        seam_close_fails = 1;
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        seam_close_fails = 0;
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        seam_close_fails = 1;
+        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    report_count = 0;
+    for (walk = strstr(capture, "Failed to close process iterator");
+         walk != NULL;
+         walk = strstr(walk + 1, "Failed to close process iterator")) {
+        report_count++;
+    }
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief Repeated scan causes are not printed by a silent watch run
  *
  * @note update_process_set() used to print the clock failure on every
@@ -21236,6 +21319,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_combined_scan_failure_reports_without_verbose);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
+    RUN_TEST(test_get_process_start_time_close_error_once_per_streak);
     RUN_TEST(test_non_verbose_scan_error_not_spammed);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
