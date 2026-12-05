@@ -19979,6 +19979,48 @@ static void test_process_set_reports_incomplete_scan(void) {
 }
 
 /**
+ * @brief A hard scan error keeps its cause when the iterator close also fails
+ *
+ * @note update_process_set() recorded PROCESS_SET_SCAN_TABLE for an errored
+ *       table read, then overwrote it with PROCESS_SET_SCAN_CLOSE when the
+ *       iterator close failed too. Verbose diagnostics then blamed the close
+ *       instead of the read that stopped the scan. Drive both failures
+ *       together through the seam and assert the recorded cause. Verified by
+ *       mutation: removing the guard makes the assertion see CLOSE.
+ */
+static void test_process_set_keeps_table_error_when_close_fails(void) {
+    struct process_set proc_set;
+    int ret;
+
+    seam_reset();
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    assert(ret == 0);
+
+    seam_active = 1;
+    seam_next_process_fails = 1;
+    seam_close_fails = 1;
+    ret = update_process_set(&proc_set);
+    seam_next_process_fails = 0;
+    seam_active = 0;
+    assert(ret == -1);
+    assert(proc_set.scan_error == PROCESS_SET_SCAN_TABLE);
+
+    /* A close failure on its own is still reported as a close failure. */
+    seam_active = 1;
+    seam_close_fails = 1;
+    ret = update_process_set(&proc_set);
+    seam_close_fails = 0;
+    seam_active = 0;
+    assert(ret == -1);
+    assert(proc_set.scan_error == PROCESS_SET_SCAN_CLOSE);
+
+    ret = update_process_set(&proc_set);
+    assert(ret == 0);
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+}
+
+/**
  * @brief resuming a recorded PID whose process has exited must be
  *        silent
  *
@@ -20314,6 +20356,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_resume_silent_when_pid_gone);
     RUN_TEST(test_process_set_init_fails_cleanly_on_scan_error);
     RUN_TEST(test_process_set_reports_incomplete_scan);
+    RUN_TEST(test_process_set_keeps_table_error_when_close_fails);
     RUN_TEST(test_find_process_by_name_survives_iterator_init_failure);
     RUN_TEST(test_process_set_rejects_recycled_target_pid);
     RUN_TEST(test_limit_process_reports_resume_failure);

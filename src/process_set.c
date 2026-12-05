@@ -586,8 +586,14 @@ int update_process_set(struct process_set *proc_set) {
         clear_list(proc_set->proc_list);
     }
     free(scan_proc);
+    /* Record the scan cause before the close result can mask it. */
+    if (scan_status == PROCESS_ITER_ERROR &&
+        proc_set->scan_error == PROCESS_SET_SCAN_NONE) {
+        proc_set->scan_error = PROCESS_SET_SCAN_TABLE;
+    }
     close_ret = close_process_iterator(&iter);
-    if (close_ret != 0) {
+    /* Keep the first, more specific reason a failed scan recorded. */
+    if (close_ret != 0 && proc_set->scan_error == PROCESS_SET_SCAN_NONE) {
         proc_set->scan_error = PROCESS_SET_SCAN_CLOSE;
     }
 
@@ -607,9 +613,6 @@ int update_process_set(struct process_set *proc_set) {
     }
     if (scan_status == PROCESS_ITER_ERROR) {
         /* Fail the cycle rather than act on a partial process table. */
-        if (proc_set->scan_error == PROCESS_SET_SCAN_NONE) {
-            proc_set->scan_error = PROCESS_SET_SCAN_TABLE;
-        }
         return -1;
     }
 
