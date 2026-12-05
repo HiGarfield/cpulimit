@@ -330,10 +330,15 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 exit_status = EXIT_FAILURE;
             }
         } else if (found_pid == getpid()) {
-            /* Never limit cpulimit itself. */
-            fprintf(stderr, "Error: target process %ld is cpulimit itself\n",
-                    (long)found_pid);
-            return EXIT_FAILURE;
+            /* Never limit cpulimit itself; a watch run keeps looking. */
+            if (lazy_mode || cfg->verbose) {
+                fprintf(stderr,
+                        "Error: target process %ld is cpulimit itself%s\n",
+                        (long)found_pid, lazy_mode ? "" : ", retrying...");
+            }
+            if (lazy_mode) {
+                exit_status = EXIT_FAILURE;
+            }
         } else if (!pid_mode &&
                    process_has_other_name(found_pid, cfg->exe_name)) {
             /* -e may have matched a recycled PID. */

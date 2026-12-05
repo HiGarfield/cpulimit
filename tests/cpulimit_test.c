@@ -12612,6 +12612,90 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
 }
 
 /**
+ * @brief A watching -e run must not end when it resolves to itself
+ *
+ * @note cpulimit must never signal itself, but that only ends one attempt:
+ *       another process with the same name may appear later. The seam serves
+ *       the driver's own PID, and the second wait is the checkpoint a run
+ *       reaches only if the first self-match did not end it. Verified by
+ *       mutation: returning on the self match makes that read return EOF.
+ */
+static void test_limiter_non_lazy_self_keeps_waiting(void) {
+    int announce_pipe[2];
+    int go_pipe[2];
+    pid_t driver, waited;
+    int assert_rc;
+    int status = 0, exited, exit_code;
+    ssize_t announced;
+    char announce;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(announce_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(go_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(struct cpulimit_cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result;
+        struct seam_proc *frame;
+
+        close(announce_pipe[0]);
+        close(go_pipe[1]);
+        close(STDERR_FILENO);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = getpid();
+        frame[0].ppid = (pid_t)1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_hook_sleep = 1;
+        seam_sleep_call = 2;
+        seam_sleep_announce_fd = announce_pipe[1];
+        seam_sleep_go_fd = go_pipe[0];
+
+        configure_signal_handler();
+        mode_result = run_pid_or_exe_mode(&cfg);
+        free(frame);
+        _exit(mode_result);
+    }
+    close(announce_pipe[1]);
+    close(go_pipe[0]);
+
+    alarm(30);
+    announced = read(announce_pipe[0], &announce, 1);
+    assert(announced == 1);
+    assert_rc = kill(driver, SIGTERM);
+    assert(assert_rc == 0);
+    announced = write(go_pipe[1], "G", 1);
+    assert(announced == 1);
+    alarm(0);
+    close(announce_pipe[0]);
+    close(go_pipe[1]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief Read a descriptor to EOF, then close it
  *
  * @param fd Descriptor to drain
@@ -20626,6 +20710,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode_waits_without_target);
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
+    RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);
