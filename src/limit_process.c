@@ -116,20 +116,25 @@ static double get_dynamic_time_slot(struct dynamic_time_slot_ctx *ctx) {
             srandom((unsigned int)((unsigned long)ctx->last_update.tv_nsec ^
                                    (unsigned long)ctx->last_update.tv_sec));
         }
-    } else if (get_current_time(&now) == 0 &&
-               timediff_in_ms(&now, &ctx->last_update) >= 1000.0 &&
-               cpulimit_getloadavg(&load, 1) == 1) {
-        double new_time_slot;
+    } else if (get_current_time(&now) == 0) {
+        double elapsed_ms;
+        elapsed_ms = timediff_in_ms(&now, &ctx->last_update);
+        /* A backward fallback clock needs a fresh baseline. */
+        if (elapsed_ms < 0.0) {
+            ctx->last_update = now;
+        } else if (elapsed_ms >= 1000.0 && cpulimit_getloadavg(&load, 1) == 1) {
+            double new_time_slot;
 
-        ctx->last_update = now;
+            ctx->last_update = now;
 
-        /* Widen the slot as load rises to throttle less often. */
-        new_time_slot = ctx->time_slot * load / get_ncpu() / 0.3;
-        new_time_slot =
-            CLAMP(new_time_slot, MIN_TIME_SLOT_US, MAX_TIME_SLOT_US);
+            /* Widen the slot as load rises to throttle less often. */
+            new_time_slot = ctx->time_slot * load / get_ncpu() / 0.3;
+            new_time_slot =
+                CLAMP(new_time_slot, MIN_TIME_SLOT_US, MAX_TIME_SLOT_US);
 
-        /* Smooth the adaptation with a 0.6/0.4 EMA. */
-        ctx->time_slot = ctx->time_slot * 0.6 + new_time_slot * 0.4;
+            /* Smooth the adaptation with a 0.6/0.4 EMA. */
+            ctx->time_slot = ctx->time_slot * 0.6 + new_time_slot * 0.4;
+        }
     }
 
     /* Add small jitter to avoid synchronizing with timer ticks. */

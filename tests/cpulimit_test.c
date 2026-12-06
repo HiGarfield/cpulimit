@@ -11256,6 +11256,26 @@ static int seam_active = 0;
 static double seam_clock_ms = 0.0;
 
 /**
+ * @brief Maximum number of clock jumps scripted for sleep calls.
+ */
+#define SEAM_CLOCK_STEPS_MAX 6
+
+/**
+ * @brief Clock deltas applied after selected sleep calls.
+ */
+static double seam_clock_steps[SEAM_CLOCK_STEPS_MAX];
+
+/**
+ * @brief Number of armed entries in @ref seam_clock_steps.
+ */
+static int seam_clock_steps_len = 0;
+
+/**
+ * @brief Number of cpulimit_getloadavg() calls served by the seam.
+ */
+static int seam_loadavg_calls = 0;
+
+/**
  * @brief Scripted snapshots served by the fake process iterator.
  */
 static struct seam_proc (*seam_frames)[SEAM_MAX_FRAME_PROCS];
@@ -11698,6 +11718,9 @@ static int seam_list_elem_fail_call = 0;
 static void seam_reset(void) {
     seam_active = 0;
     seam_clock_ms = 0.0;
+    seam_clock_steps_len = 0;
+    memset(seam_clock_steps, 0, sizeof(seam_clock_steps));
+    seam_loadavg_calls = 0;
     seam_frame_count = 0;
     seam_frame_next = 0;
     seam_frame_current = (size_t)-1;
@@ -15846,7 +15869,8 @@ struct list_node *cpulimit_test_add_list_elem(struct list *lst, void *elem) {
  *
  * While the seam is active the clock is advanced by the requested amount
  * and no time is actually spent, so a duty cycle that would take seconds
- * of wall clock is decided in microseconds.
+ * of wall clock is decided in microseconds. Scripted deltas can simulate
+ * a wall clock jump between sleeps.
  */
 /* cppcheck-suppress unusedFunction */
 int cpulimit_test_sleep_timespec(const struct timespec *duration) {
@@ -15879,6 +15903,9 @@ int cpulimit_test_sleep_timespec(const struct timespec *duration) {
     }
     seam_clock_ms += (double)duration->tv_sec * 1000.0 +
                      (double)duration->tv_nsec / 1000000.0;
+    if (seam_sleep_calls <= seam_clock_steps_len) {
+        seam_clock_ms += seam_clock_steps[seam_sleep_calls - 1];
+    }
     return 0;
 }
 
@@ -16098,6 +16125,7 @@ int cpulimit_test_getloadavg(double *loadavg, int nelem) {
     if (!seam_active) {
         return cpulimit_getloadavg(loadavg, nelem);
     }
+    seam_loadavg_calls++;
     if (loadavg == NULL || nelem <= 0) {
         return -1;
     }
@@ -16268,6 +16296,56 @@ static int seam_run_smoke_limit(void) {
 
     free(visible);
     return (int)seam_signal_count;
+}
+
+/**
+ * @brief Drive limit_process() through a backward wall-clock jump
+ *
+ * @return Number of load reads made by the dynamic time slot
+ */
+static int seam_run_clock_jump_limit(void) {
+    struct seam_proc *visible =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    int cycle;
+    assert(visible != NULL);
+    memset(visible, 0, sizeof(struct seam_proc));
+    visible[0].start_time = SEAM_KNOWN_START_TIME;
+
+    seam_reset();
+    seam_clock_ms = 2000.0;
+    seam_clock_steps[1] = 1200.0;
+    seam_clock_steps[3] = -1500.0;
+    seam_clock_steps[5] = 1500.0;
+    seam_clock_steps_len = SEAM_CLOCK_STEPS_MAX;
+    seam_start_time_default = SEAM_KNOWN_START_TIME;
+    for (cycle = 0; cycle < SEAM_SMOKE_CYCLES; cycle++) {
+        visible[0].pid = (pid_t)SEAM_TARGET_PID;
+        visible[0].ppid = (pid_t)1;
+        visible[0].cpu_time = 1000.0 + (double)cycle * SEAM_SMOKE_CPU_STEP;
+        seam_push_frame(visible, 1);
+    }
+    seam_push_frame(NULL, 0);
+
+    seam_active = 1;
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+    seam_active = 0;
+
+    free(visible);
+    return seam_loadavg_calls;
+}
+
+/**
+ * @brief A backward clock must not freeze dynamic time-slot adaptation
+ *
+ * @note The fallback clock path can see a wall-clock step backwards. The
+ *       adjustment baseline must move with it, otherwise the next forward
+ *       interval cannot reach the one-second threshold and load-based
+ *       adaptation stays frozen. The script makes one load read before the
+ *       jump and requires another after the clock comes back forward.
+ */
+static void test_dynamic_time_slot_recovers_after_backward_clock(void) {
+    int calls = seam_run_clock_jump_limit();
+    assert(calls == 2);
 }
 
 /**
@@ -21438,6 +21516,7 @@ static void run_limiter_module_tests(void) {
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
+    RUN_TEST(test_dynamic_time_slot_recovers_after_backward_clock);
     RUN_TEST(test_seam_stopped_pid_bookkeeping);
     RUN_TEST(test_seam_failed_resume_is_not_retried);
     RUN_TEST(test_seam_stop_round_partial_failure);
