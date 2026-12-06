@@ -191,13 +191,15 @@ match it can control.
 | 126       | Command found but not executable (command mode only)     |
 | 127       | Command not found (command mode only)                    |
 | 128+N     | Command terminated by signal N (command mode only)       |
-| any other | In command mode, whatever the command itself exited with |
+| any other | In command mode with successful limiting, whatever the command itself exited with |
 
 The three command-mode rows (126, 127, 128+N) follow the shell's own
 conventions and apply only when cpulimit cannot start the command. Once the
-command runs, cpulimit steps aside and reports the command's own status instead:
-`cpulimit -l 50 -- sh -c 'exit 7'` exits 7. With `-p` or `-e` there is no
-command to report on, so the status is always cpulimit's own.
+command runs and limiting completes without error, cpulimit steps aside and
+reports the command's own status instead:
+`cpulimit -l 50 -- sh -c 'exit 7'` exits 7. If limiting stops early or cannot
+be applied, cpulimit warns with the command's status but exits 1. With `-p` or
+`-e` there is no command to report on, so the status is always cpulimit's own.
 
 ## Uninstall
 
