@@ -26,6 +26,7 @@
 #include "util.h"
 
 #include <errno.h>
+#include <stdio.h>
 #include <sys/resource.h>
 
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -39,6 +40,20 @@
 #endif
 
 #include <stdlib.h>
+
+/* One report per streak keeps polling runs from spamming stderr. */
+static int allocation_failure_reported = 0;
+
+void report_allocation_failure(const char *message) {
+    if (!allocation_failure_reported) {
+        fprintf(stderr, "%s\n", message);
+        allocation_failure_reported = 1;
+    }
+}
+
+void clear_allocation_failure_streak(void) {
+    allocation_failure_reported = 0;
+}
 
 /* uClibc/uClibc-ng before 1.0.42 lacks getloadavg(); use sysinfo() here. */
 #if defined(__linux__) && defined(__UCLIBC__) && defined(__UCLIBC_MAJOR__) &&  \

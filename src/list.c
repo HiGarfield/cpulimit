@@ -26,6 +26,7 @@
 #include "list.h"
 
 #include "process_iterator.h"
+#include "util.h"
 
 #include <stddef.h>
 #include <stdio.h>
@@ -62,9 +63,11 @@ struct list_node *add_list_elem(struct list *lst, void *elem) {
     }
     new_node = (struct list_node *)malloc(sizeof(struct list_node));
     if (new_node == NULL) {
-        fprintf(stderr, "Memory allocation failed for the new list node\n");
+        report_allocation_failure(
+            "Memory allocation failed for the new list node");
         return NULL;
     }
+    clear_allocation_failure_streak();
     new_node->data = elem;
     new_node->previous = lst->last;
     new_node->next = NULL;

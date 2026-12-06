@@ -27,6 +27,7 @@
 
 #include "list.h"
 #include "process_iterator.h"
+#include "util.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,16 +56,19 @@ int init_process_table(struct process_table *proc_table, size_t hash_size) {
     /* Reject an overflowing bucket array before calloc() sees it. */
     size_max--;
     if (hash_size > size_max / sizeof(struct list *)) {
-        fprintf(stderr, "Memory allocation failed for the process table\n");
+        report_allocation_failure(
+            "Memory allocation failed for the process table");
         return -1;
     }
     proc_table->hash_size = hash_size;
     proc_table->buckets =
         (struct list **)calloc(proc_table->hash_size, sizeof(struct list *));
     if (proc_table->buckets == NULL) {
-        fprintf(stderr, "Memory allocation failed for the process table\n");
+        report_allocation_failure(
+            "Memory allocation failed for the process table");
         return -1;
     }
+    clear_allocation_failure_streak();
     return 0;
 }
 
@@ -120,10 +124,12 @@ int add_to_process_table(struct process_table *proc_table,
         proc_table->buckets[bucket_idx] =
             (struct list *)malloc(sizeof(struct list));
         if (proc_table->buckets[bucket_idx] == NULL) {
-            fprintf(stderr, "Memory allocation failed for the process list\n");
+            report_allocation_failure(
+                "Memory allocation failed for the process list");
             return -1;
         }
         init_list(proc_table->buckets[bucket_idx]);
+        clear_allocation_failure_streak();
     }
     if (find_process_in_list_by_pid(proc_table->buckets[bucket_idx],
                                     proc->pid) == NULL) {

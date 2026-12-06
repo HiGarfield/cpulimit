@@ -21477,6 +21477,84 @@ static void run_time_util_module_tests(void) {
 }
 
 /**
+ * @brief Allocation failures are reported once per streak
+ *
+ * @note Polling loops retry allocations, so a persistent failure must not
+ *       print the same diagnostic every cycle. A successful allocation clears
+ *       the streak and allows the next failure to be reported.
+ */
+static void test_allocation_failure_reports_once_per_streak(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        clear_allocation_failure_streak();
+        report_allocation_failure(
+            "Memory allocation failed for the new list node");
+        report_allocation_failure(
+            "Memory allocation failed for the new list node");
+        clear_allocation_failure_streak();
+        report_allocation_failure(
+            "Memory allocation failed for the new list node");
+
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "Memory allocation failed for the new list node");
+    while (walk != NULL) {
+        report_count++;
+        walk =
+            strstr(walk + 1, "Memory allocation failed for the new list node");
+    }
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief Run the UTIL MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -21493,6 +21571,7 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_realtime_does_not_reach_children);
     RUN_TEST(test_util_long_to_pid_t);
     RUN_TEST(test_util_getloadavg_validates_sample_count);
+    RUN_TEST(test_allocation_failure_reports_once_per_streak);
 #if defined(__linux__)
     RUN_TEST(test_util_read_file_contents);
     RUN_TEST(test_util_read_file_contents_errno);
