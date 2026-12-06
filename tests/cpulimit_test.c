@@ -21392,6 +21392,88 @@ static void run_process_table_module_tests(void) {
 }
 
 /**
+ * @brief Name-scan errors are reported once per streak in a watch run
+ *
+ * @note A non-lazy -e run re-resolves the target every two seconds. A
+ *       persistent iterator initialization error used to print the same
+ *       diagnostic on every attempt. The child scripts three failures, one
+ *       clean scan that clears the streak, and one more failure; exactly two
+ *       lines must reach stderr.
+ */
+static void test_find_by_name_reports_init_error_once_per_streak(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, idx;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        seam_reset();
+        seam_active = 1;
+        (void)find_process_by_name("target");
+        seam_init_fails = 1;
+        for (idx = 0; idx < 3; idx++) {
+            (void)find_process_by_name("target");
+        }
+        seam_init_fails = 0;
+        (void)find_process_by_name("target");
+        seam_init_fails = 1;
+        (void)find_process_by_name("target");
+
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "Failed to initialize process iterator");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "Failed to initialize process iterator");
+    }
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief Run the PROCESS_FINDER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -21405,6 +21487,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);
     RUN_TEST(test_find_by_name_rejects_partial_scan);
+    RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
     RUN_TEST(test_process_finder_find_by_name);
