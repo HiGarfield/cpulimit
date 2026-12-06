@@ -79,11 +79,15 @@ int init_process_iterator(struct process_iterator *iter,
 
         iter->pid_list = (pid_t *)malloc((size_t)buffer_size);
         if (iter->pid_list == NULL) {
+            report_iterator_diagnostic(
+                "Memory allocation failed for the process list");
             break;
         }
 
         bytes = proc_listpids(PROC_ALL_PIDS, 0, iter->pid_list, buffer_size);
         if (bytes <= 0) {
+            report_iterator_diagnostic(
+                "proc_listpids returned no process list");
             break;
         }
         if (bytes < buffer_size) {
@@ -104,6 +108,7 @@ int init_process_iterator(struct process_iterator *iter,
         close_process_iterator(iter);
         return -1;
     }
+    clear_iterator_diagnostic_streak();
 
     return 0;
 }
