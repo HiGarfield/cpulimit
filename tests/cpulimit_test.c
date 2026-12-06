@@ -22314,6 +22314,101 @@ static void test_process_has_other_name_tristate(void) {
 }
 
 /**
+ * @brief A helper fork failure must not kill unrelated group members
+ *
+ * @note multi_process_busy used kill(0, SIGKILL), which targets the whole
+ *       process group. A sentinel is started in the same group; after an
+ *       injected second-fork failure it must still be alive.
+ */
+static void test_multi_process_busy_fork_failure_is_scoped(void) {
+    char *mpb_path, *child_argv[4];
+    char count[] = "3";
+    char fail_marker[] = "--cpulimit-test-fail-fork-after=2";
+    const char *slash;
+    size_t dir_len;
+    int pid_pipe[2];
+    pid_t driver, sentinel, helper, waited;
+    int status, exited, exit_code, assert_rc, ok;
+
+    mpb_path = (char *)malloc(PATH_MAX);
+    assert(mpb_path != NULL);
+    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
+    if (slash != NULL) {
+        dir_len = (size_t)(slash - argv0);
+        assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
+        memcpy(mpb_path, argv0, dir_len);
+        memcpy(mpb_path + dir_len, "/multi_process_busy",
+               sizeof("/multi_process_busy"));
+    } else {
+        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
+    }
+    assert(access(mpb_path, X_OK) == 0);
+
+    assert_rc = pipe(pid_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        ssize_t written;
+
+        close(pid_pipe[0]);
+        assert(setsid() > 0);
+        sentinel = fork();
+        assert(sentinel >= 0);
+        if (sentinel == 0) {
+            execlp("sleep", "sleep", "30", (char *)NULL);
+            _exit(EXIT_FAILURE);
+        }
+        written = write(pid_pipe[1], &sentinel, sizeof(sentinel));
+        close(pid_pipe[1]);
+        if (written != (ssize_t)sizeof(sentinel)) {
+            _exit(EXIT_FAILURE);
+        }
+
+        helper = fork();
+        assert(helper >= 0);
+        if (helper == 0) {
+            child_argv[0] = mpb_path;
+            child_argv[1] = count;
+            child_argv[2] = fail_marker;
+            child_argv[3] = NULL;
+            execv(mpb_path, child_argv);
+            _exit(EXIT_FAILURE);
+        }
+        waited = waitpid(helper, &status, 0);
+        if (waited != helper) {
+            _exit(EXIT_FAILURE);
+        }
+        if (!WIFEXITED(status) || WEXITSTATUS(status) != EXIT_FAILURE) {
+            _exit(EXIT_FAILURE);
+        }
+        if (kill(sentinel, 0) != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        (void)kill(sentinel, SIGKILL);
+        (void)waitpid(sentinel, &status, 0);
+        _exit(EXIT_SUCCESS);
+    }
+    close(pid_pipe[1]);
+    alarm(15);
+    while (read(pid_pipe[0], &sentinel, sizeof(sentinel)) < 0 &&
+           errno == EINTR) {
+        ;
+    }
+    close(pid_pipe[0]);
+    waited = waitpid(driver, &status, 0);
+    alarm(0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    ok = exited && exit_code == EXIT_SUCCESS;
+    assert(ok);
+    free(mpb_path);
+}
+
+/**
  * @brief Run the PROCESS_FINDER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22338,6 +22433,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_name_symlink);
     RUN_TEST(test_process_finder_find_by_name_alias);
     RUN_TEST(test_process_finder_find_by_name_ancestor_pref);
+    RUN_TEST(test_multi_process_busy_fork_failure_is_scoped);
 }
 
 /**
