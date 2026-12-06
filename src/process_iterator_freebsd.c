@@ -287,9 +287,7 @@ pid_t getppid_of(pid_t pid) {
         return (pid_t)(-1);
     }
     ppid = getppid_via_kvm(kvm_descriptor, pid);
-    if (kvm_close(kvm_descriptor) != 0) {
-        perror("kvm_close");
-    }
+    (void)kvm_close(kvm_descriptor);
     return ppid;
 }
 
@@ -319,9 +317,7 @@ int process_is_stopped(pid_t pid) {
     if (kproc != NULL && count > 0) {
         stopped = (kproc->ki_stat == SSTOP);
     }
-    if (kvm_close(kvm_descriptor) != 0) {
-        perror("kvm_close");
-    }
+    (void)kvm_close(kvm_descriptor);
     return stopped;
 }
 
@@ -356,9 +352,7 @@ int is_child_of(pid_t child_pid, pid_t parent_pid) {
     }
     ret = is_child_of_via(is_child_lookup_via_kvm, kvm_descriptor, child_pid,
                           parent_pid);
-    if (kvm_close(kvm_descriptor) != 0) {
-        perror("kvm_close");
-    }
+    (void)kvm_close(kvm_descriptor);
     return ret;
 }
 
@@ -442,7 +436,6 @@ int close_process_iterator(struct process_iterator *iter) {
     }
     free(iter->kinfo_procs);
     if (iter->kvm_descriptor != NULL && kvm_close(iter->kvm_descriptor) != 0) {
-        perror("kvm_close");
         ret = -1;
     }
     memset(iter, 0, sizeof(*iter));

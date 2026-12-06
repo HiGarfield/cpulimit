@@ -389,10 +389,8 @@ int close_process_iterator(struct process_iterator *iter) {
     }
 
     if (iter->proc_dir != NULL) {
+        /* Callers report close failures once per streak with their context. */
         ret = closedir(iter->proc_dir);
-        if (ret != 0) {
-            perror("closedir");
-        }
     }
     memset(iter, 0, sizeof(*iter));
     return ret;

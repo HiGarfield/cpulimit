@@ -22045,6 +22045,76 @@ static void test_process_read_error_report_only_for_hard_errors(void) {
     free(capture);
 }
 
+#if defined(__linux__)
+/**
+ * @brief close_process_iterator() must not print an unthrottled diagnostic
+ *
+ * @note Callers already report close failures once per streak. A failed
+ *       closedir() used to bypass that gate on every polling cycle.
+ */
+static void test_close_iterator_does_not_print_directly(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, close_rc;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct process_iterator iter;
+        DIR *dir;
+        int dup_result, fd;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        dir = opendir("/proc");
+        if (dir == NULL) {
+            _exit(EXIT_FAILURE);
+        }
+        fd = dirfd(dir);
+        if (fd < 0 || close(fd) != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        memset(&iter, 0, sizeof(iter));
+        iter.proc_dir = dir;
+        close_rc = close_process_iterator(&iter);
+        close(STDERR_FILENO);
+        _exit(close_rc == -1 ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+    capture = (char *)malloc(64);
+    assert(capture != NULL);
+    while (total < 63) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 63 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(capture[0] == '\0');
+    free(capture);
+}
+#endif /* __linux__ */
+
 /**
  * @brief Run the PROCESS_ITERATOR MODULE TESTS tests
  *
@@ -22067,6 +22137,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_process_is_stopped);
 #if defined(__linux__)
     RUN_TEST(test_process_iterator_hard_read_error);
+    RUN_TEST(test_close_iterator_does_not_print_directly);
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
     RUN_TEST(test_process_read_error_report_only_for_hard_errors);
