@@ -439,11 +439,11 @@ static void update_existing_process_entry(struct process *proc,
         return;
     }
     proc->ppid = scan_proc->ppid;
-    /* Fill in a start time that was unreadable at discovery. */
-    if (start_time_matches(proc->start_time, UNKNOWN_START_TIME) &&
-        !start_time_matches(scan_proc->start_time, UNKNOWN_START_TIME)) {
-        proc->start_time = scan_proc->start_time;
-    }
+    /*
+     * Keep an unreadable start time unknown. A later reading cannot prove
+     * continuity, so filling it in could let a recycled PID pass the
+     * SIGSTOP identity check.
+     */
     elapsed_ms = timediff_in_ms(now, &proc->cpu_time_ts);
     if (elapsed_ms < 0) {
         /* A backward clock keeps cpu_time but skips usage this cycle. */

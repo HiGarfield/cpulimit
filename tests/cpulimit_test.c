@@ -7012,55 +7012,6 @@ static void test_process_set_keeps_suspension_flag_on_reuse(void) {
 }
 
 /**
- * @brief a start time that was unreadable must be filled in once it is
- *
- * @note An entry built from a reading that could not supply a start time
- *       carries UNKNOWN_START_TIME, which is a gap in that reading and not a
- *       fact about the process. Left in place it never went away, and the
- *       identity recheck before SIGSTOP needs two known start times to
- *       compare, so such a member was never rechecked and kept being
- *       signalled even after its PID changed hands. Verified by mutation:
- *       dropping the fill-in fails the assertion.
- */
-static void test_process_set_fills_in_unknown_start_time(void) {
-    struct process_set proc_set;
-    pid_t idle_pid, waited;
-    int ret, idle_status, matches;
-    struct process *tracked;
-    double known_start;
-
-    idle_pid = fork();
-    assert(idle_pid >= 0);
-    if (idle_pid == 0) {
-        test_suspend_until_killed();
-    }
-
-    ret = init_process_set(&proc_set, idle_pid, 0);
-    assert(ret == 0);
-
-    tracked = find_in_process_table(proc_set.proc_table, idle_pid);
-    assert(tracked != NULL);
-    known_start = tracked->start_time;
-    matches = start_time_matches(known_start, UNKNOWN_START_TIME);
-    assert(!matches);
-
-    /* Pretend the reading that built this entry had no start time. */
-    tracked->start_time = UNKNOWN_START_TIME;
-    ret = update_process_set(&proc_set);
-    assert(ret == 0);
-    matches = start_time_matches(tracked->start_time, known_start);
-    assert(matches);
-
-    ret = close_process_set(&proc_set);
-    assert(ret == 0);
-
-    kill_and_wait(idle_pid, SIGKILL);
-    do {
-        waited = waitpid(idle_pid, &idle_status, WNOHANG);
-    } while (waited == -1 && errno == EINTR);
-}
-
-/**
  * @brief Test that a tracked entry is reset when its history stops applying
  *
  * update_existing_process_entry() discards the stored CPU history and
@@ -19855,6 +19806,66 @@ static void test_process_set_resume_skips_stopped_recycled_pid(void) {
 }
 
 /**
+ * @brief an unreadable start time must stay fail-closed for SIGSTOP
+ *
+ * @note A later scan cannot prove that a known start time belongs to the same
+ *       process when the baseline was unreadable. Adopting it would let a
+ *       recycled PID pass the identity check, so the entry stays unknown and
+ *       SIGSTOP is skipped. Verified by mutation: restoring the fill-in makes
+ *       the test send a signal and fail.
+ */
+static void test_process_set_keeps_unknown_start_time_fail_closed(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = 4247;
+    const double replacement_start = 1000.0;
+    const struct process *tracked;
+    int assert_rc, matches, stop_count;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 100.0;
+    frame[0].start_time = UNKNOWN_START_TIME;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    assert_rc = init_process_set(&proc_set, child, 0);
+    assert(assert_rc == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+
+    /* A later scan gives a known start time but cannot prove continuity. */
+    frame[0].cpu_time = 150.0;
+    frame[0].start_time = replacement_start;
+    seam_push_frame(frame, 1);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+    matches = start_time_matches(tracked->start_time, UNKNOWN_START_TIME);
+    assert(matches);
+
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = replacement_start;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_count = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGSTOP);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    free(frame);
+
+    assert(stop_count == 0);
+}
+
+/**
  * @brief a member with no known identity must not receive SIGSTOP
  *
  * @note A member discovered with UNKNOWN_START_TIME used to bypass the whole
@@ -20685,7 +20696,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_purges_exited_descendants);
     RUN_TEST(test_process_set_entry_resets_on_reuse_and_backward_clock);
     RUN_TEST(test_process_set_keeps_suspension_flag_on_reuse);
-    RUN_TEST(test_process_set_fills_in_unknown_start_time);
+    RUN_TEST(test_process_set_keeps_unknown_start_time_fail_closed);
     RUN_TEST(test_process_set_resumes_stopped_on_loop_exit);
     RUN_TEST(test_limit_process_reports_scan_failure);
     RUN_TEST(test_limit_process_scan_failure_silent_without_verbose);
