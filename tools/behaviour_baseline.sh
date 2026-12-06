@@ -511,10 +511,11 @@ sc_17_hook_readdir_error() {
     "$BUSY" 30 >/dev/null 2>&1 &
     _bp=$!
     sleep 1
-    DESC="cpulimit -l 50 -p <TARGET> with hook MODE=fail_readdir"
+    DESC="cpulimit -l 50 -i -p <TARGET> with hook MODE=fail_readdir"
     : > "$OUT"
     : > "$ERR"
-    run_preloaded fail_readdir "" -l 50 -p "$_bp"
+    # -i forces the process-table scan that the readdir hook actually fails.
+    run_preloaded fail_readdir "" -l 50 -i -p "$_bp"
     kill -KILL "$_bp" 2>/dev/null
     wait "$_bp" 2>/dev/null
     reap_artifacts
