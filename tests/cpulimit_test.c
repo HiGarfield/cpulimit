@@ -22636,6 +22636,49 @@ static void test_limiter_unverified_name_is_not_limited(void) {
 }
 
 /**
+ * @brief An inherited SIGCHLD=SIG_IGN must not break command exit status
+ *
+ * @note The ignored disposition survives exec and auto-reaps children, so
+ *       waitpid() returns ECHILD and a successful command looked like a
+ *       failed run. configure_signal_handler() must restore SIG_DFL.
+ */
+static void test_command_mode_with_inherited_sigchld_ignored(void) {
+    struct cpulimit_cfg cfg;
+    char *command_args[2];
+    pid_t child, waited;
+    int status, exited, exit_code;
+
+    command_args[0] = (char *)"/bin/true";
+    command_args[1] = NULL;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.command_args = command_args;
+    cfg.cpu_limit = 0.5;
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int mode_result;
+
+        (void)signal(SIGCHLD, SIG_IGN);
+        configure_signal_handler();
+        test_mute_output();
+        mode_result = run_command_mode(&cfg);
+        test_unmute_output();
+        _exit(mode_result == EXIT_SUCCESS ? EXIT_SUCCESS : 42);
+    }
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22647,6 +22690,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_command_mode);
     RUN_TEST(test_limiter_run_pid_or_exe_mode);
     RUN_TEST(test_limiter_unverified_name_is_not_limited);
+    RUN_TEST(test_command_mode_with_inherited_sigchld_ignored);
     RUN_TEST(test_limiter_run_command_mode_nonexistent);
     RUN_TEST(test_limiter_run_command_mode_bad_shebang);
     RUN_TEST(test_script_check_defers_on_truncated_shebang);
