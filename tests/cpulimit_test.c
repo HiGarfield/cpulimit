@@ -6072,7 +6072,7 @@ static void test_process_finder_find_by_name_alias(void) {
  *       recently killed process that init has not reaped yet.
  */
 static int process_is_running(pid_t pid) {
-    char statfile[64], *buffer, state;
+    char statfile[64], *buffer, state = '\0';
     const char *p;
     int parsed;
 
