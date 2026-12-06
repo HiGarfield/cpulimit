@@ -153,7 +153,11 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                 /* Escalate after the grace period to reach descendants. */
                 double elapsed_ms;
                 elapsed_ms = timediff_in_ms(&current_time, &start_time);
-                if (elapsed_ms > (double)CHILD_KILL_TIMEOUT_MS && !kill_sent) {
+                /* A backward fallback clock needs a fresh baseline. */
+                if (elapsed_ms < 0.0) {
+                    start_time = current_time;
+                } else if (elapsed_ms > (double)CHILD_KILL_TIMEOUT_MS &&
+                           !kill_sent) {
                     /* Escalate only once to avoid repeated group signals. */
                     if (cfg->verbose) {
                         printf("Process %ld timed out, sending SIGKILL\n",

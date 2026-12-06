@@ -17361,6 +17361,88 @@ static void test_child_wait_sigkill_escalation(void) {
 }
 
 /**
+ * @brief A backward fallback clock must not freeze SIGKILL escalation
+ *
+ * @note The grace timer uses get_current_time(). On a fallback clock, a
+ *       backward step must refresh the baseline just like the adaptive time
+ *       slot does. The script delays escalation with a backward jump, then
+ *       moves far enough forward that only a refreshed baseline escalates;
+ *       a final backward jump keeps a stale baseline from catching up.
+ */
+static void test_child_wait_escalation_survives_clock_rewind(void) {
+    pid_t child_pid;
+    struct cpulimit_cfg cfg;
+    int log_pipe[2];
+    int result, escalations = 0, assert_rc;
+    size_t idx;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.cpu_limit = 0.5;
+
+    assert_rc = pipe(log_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child_pid = fork();
+    assert(child_pid >= 0);
+    if (child_pid == 0) {
+        struct seam_signal record;
+        struct timespec tick = {0, 5000000L}; /* 5 ms */
+        int saw_kill = 0;
+        unsigned int ticks = 0;
+
+        close(log_pipe[1]);
+        alarm(60);
+        if (fcntl(log_pipe[0], F_SETFL, O_NONBLOCK) != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        while (!saw_kill && ticks < 40) {
+            for (;;) {
+                ssize_t got = read(log_pipe[0], &record, sizeof(record));
+                if (got != (ssize_t)sizeof(record)) {
+                    break;
+                }
+                if (record.sig == SIGKILL) {
+                    saw_kill = 1;
+                }
+            }
+            sleep_timespec(&tick);
+            ticks++;
+        }
+        close(log_pipe[0]);
+        _exit(EXIT_SUCCESS);
+    }
+    close(log_pipe[0]);
+
+    seam_reset();
+    seam_active = 1;
+    seam_clock_ms = 1000.0;
+    seam_clock_steps[0] = 3000.0;
+    seam_clock_steps[1] = -4000.0;
+    seam_clock_steps[2] = 5000.0;
+    seam_clock_steps[3] = -100000000.0;
+    seam_clock_steps_len = 4;
+    seam_log_fd = log_pipe[1];
+    result = collect_child_exit_status(child_pid, &cfg, 1);
+    seam_log_fd = -1;
+    seam_active = 0;
+
+    for (idx = 0; idx < seam_signal_count; idx++) {
+        if (seam_signals[idx].pid == child_pid &&
+            seam_signals[idx].sig == SIGKILL) {
+            escalations++;
+        }
+    }
+    seam_reset();
+
+    close(log_pipe[1]);
+    assert(escalations == 1);
+    assert(result == 0);
+}
+
+/**
  * @brief A clock error after forwarding termination must still reap the child
  *
  * @note Once termination has been forwarded, an immediate clock failure may
@@ -21732,6 +21814,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_exec_sync_quit_during_stalled_setup);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_resumes_target);
     RUN_TEST(test_child_wait_sigkill_escalation);
+    RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
     RUN_TEST(test_child_wait_clock_failure_after_forward);
     RUN_TEST(test_child_wait_resumes_on_clock_failure);
     RUN_TEST(test_child_wait_reaps_child_on_clock_failure);
