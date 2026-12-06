@@ -796,21 +796,32 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
         if (sig == SIGSTOP || sig == SIGCONT) {
             double signal_start, expected_start;
             int expected_known, signal_known;
-            const struct stopped_pid_record *record = NULL;
+            const struct stopped_pid_record *record;
             signal_start = get_process_start_time(pid);
             expected_start = proc->start_time;
+            record = find_stopped_pid_record(proc_set, pid);
             /* A current member's record still names the suspended process. */
-            if (sig == SIGCONT) {
-                record = find_stopped_pid_record(proc_set, pid);
-                if (record != NULL && !start_time_matches(record->start_time,
-                                                          UNKNOWN_START_TIME)) {
-                    expected_start = record->start_time;
-                }
+            if (sig == SIGCONT && record != NULL &&
+                !start_time_matches(record->start_time, UNKNOWN_START_TIME)) {
+                expected_start = record->start_time;
             }
             expected_known =
                 !start_time_matches(expected_start, UNKNOWN_START_TIME);
             signal_known =
                 !start_time_matches(signal_start, UNKNOWN_START_TIME);
+            /*
+             * An outstanding suspension record also proves identity for
+             * SIGSTOP. A replacement with a different start time must not be
+             * stopped, and its stale record must be dropped.
+             */
+            if (sig == SIGSTOP && record != NULL &&
+                (start_time_matches(record->start_time, UNKNOWN_START_TIME) ||
+                 !expected_known ||
+                 !start_time_matches(record->start_time, expected_start))) {
+                forget_stopped_pid(proc_set, pid);
+                node = next_node;
+                continue;
+            }
             /*
              * SIGSTOP fails closed unless both identities are known and
              * equal. SIGCONT still goes out when an identity is unreadable,
