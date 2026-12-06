@@ -56,11 +56,21 @@ ALL_CFLAGS = $(PROJECT_CFLAGS) $(CFLAGS)
 ALL_LDFLAGS = $(LDFLAGS) $(PROJECT_LDFLAGS)
 
 # cppcheck options
+# --check-level=exhaustive was introduced in cppcheck 2.8; CMake detects
+# the version too, and the legacy Make path must stay usable with older
+# releases. An absent cppcheck leaves the version empty and skips the flag.
+CPPCHECK_VERSION := $(shell cppcheck --version 2>/dev/null | \
+    sed -n 's/^Cppcheck \([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')
+CPPCHECK_MAJOR := $(word 1,$(CPPCHECK_VERSION))
+CPPCHECK_MINOR := $(word 2,$(CPPCHECK_VERSION))
+CPPCHECK_CHECK_LEVEL_OK := $(strip \
+    $(if $(CPPCHECK_MAJOR),$(if $(filter 2,$(CPPCHECK_MAJOR)),\
+        $(if $(filter 0 1 2 3 4 5 6 7,$(CPPCHECK_MINOR)),,yes),yes),))
+
 CPPCHECK_OPTS := \
     --enable=all \
     --language=c \
     --inconclusive \
-    --check-level=exhaustive \
     --library=gnu \
     --force \
     --std=c89 \
@@ -70,6 +80,10 @@ CPPCHECK_OPTS := \
     --suppress=unmatchedSuppression \
     --suppress=checkersReport \
     --inline-suppr
+
+ifeq ($(CPPCHECK_CHECK_LEVEL_OK),yes)
+CPPCHECK_OPTS += --check-level=exhaustive
+endif
 
 # clang-tidy options
 CLANG_TIDY_OPTS :=
