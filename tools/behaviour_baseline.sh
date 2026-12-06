@@ -79,9 +79,12 @@ BASELINE_DIR="$REPO_ROOT/baseline"
 MODE=record
 SELF_TEST_22=0
 SELF_TEST_STOPPED=0
+SELF_TEST_QUOTE=0
 WAIT_TICKS=40
 if [ "${1:-}" = "--check" ]; then
     MODE=check
+elif [ "${1:-}" = "--self-test-quote" ]; then
+    SELF_TEST_QUOTE=1
 elif [ "${1:-}" = "--self-test-wait" ]; then
     SELF_TEST_22=1
     WAIT_TICKS=2
@@ -241,9 +244,25 @@ emit_snapshot() {
 
 # --- runners ----------------------------------------------------------------
 
+# Quote each argument so a snapshot preserves argv boundaries. Descriptions
+# are documentation, not shell input, but a flattened 'exit 7' used to look
+# like two arguments and made replay ambiguous.
+quote_args() {
+    _quoted=""
+    for _arg in "$@"; do
+        _piece=$(printf '%q' "$_arg")
+        if [ -z "$_quoted" ]; then
+            _quoted=$_piece
+        else
+            _quoted="$_quoted $_piece"
+        fi
+    done
+    printf '%s' "$_quoted"
+}
+
 # Run cpulimit to completion. Used for scenarios that terminate on their own.
 run_complete() {
-    DESC="cpulimit $*"
+    DESC="cpulimit $(quote_args "$@")"
     : > "$OUT"
     : > "$ERR"
     timeout 20 "$CL" "$@" >"$OUT" 2>"$ERR"
@@ -258,7 +277,7 @@ run_bounded() {
     _slp=$1
     _sig=$2
     shift 2
-    DESC="cpulimit $* (then SIG$_sig after ${_slp}s)"
+    DESC="cpulimit $(quote_args "$@") (then SIG$_sig after ${_slp}s)"
     : > "$OUT"
     : > "$ERR"
     "$CL" "$@" >"$OUT" 2>"$ERR" &
@@ -694,6 +713,17 @@ skip_scenario() {
     EC=0
     EXTRA="SKIPPED: $1"
 }
+
+if [ "$SELF_TEST_QUOTE" -eq 1 ]; then
+    SELF_QUOTED=$(quote_args -l 50 -- /bin/sh -c 'exit 7')
+    SELF_EXPECTED='-l 50 -- /bin/sh -c exit\ 7'
+    if [ "$SELF_QUOTED" != "$SELF_EXPECTED" ]; then
+        echo "self-test: expected '$SELF_EXPECTED', got '$SELF_QUOTED'" >&2
+        exit 1
+    fi
+    echo "argument quoting self-test passed"
+    exit 0
+fi
 
 if [ "$SELF_TEST_22" -eq 1 ]; then
     SELF_DIR=$(mktemp -d)
