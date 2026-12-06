@@ -310,7 +310,6 @@ pid_t find_process_by_name(const char *process_name) {
                 size_t size_max = 0;
                 size_t new_cap;
                 pid_t *grown;
-                static char too_many_message[FINDER_DIAGNOSTIC_KEY_SIZE];
                 /* Use unsigned wraparound for SIZE_MAX, not a signed cast. */
                 size_max--;
                 new_cap = candidates_cap != 0 ? candidates_cap * 2
@@ -318,6 +317,7 @@ pid_t find_process_by_name(const char *process_name) {
                 /* Doubling wrapped or the byte count overflows. */
                 if (new_cap < candidates_cap ||
                     new_cap > size_max / sizeof(*candidates)) {
+                    static char too_many_message[FINDER_DIAGNOSTIC_KEY_SIZE];
                     (void)snprintf(too_many_message, sizeof(too_many_message),
                                    "Too many processes named '%s'",
                                    process_cmp_name);

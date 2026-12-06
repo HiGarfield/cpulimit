@@ -351,7 +351,6 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     /* Non-lazy mode keeps re-resolving the target for as long as it runs. */
     while (!is_quit_flag_set()) {
         pid_t found_pid;
-        int name_check;
         int resolved = resolve_target(cfg, pid_mode, lazy_mode, &found_pid);
 
         if (resolved == TARGET_UNCONTROLLABLE || resolved == TARGET_NOT_FOUND) {
@@ -371,6 +370,8 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 exit_status = EXIT_FAILURE;
             }
         } else {
+            int name_check;
+
             name_check =
                 pid_mode ? 0 : process_has_other_name(found_pid, cfg->exe_name);
             if (name_check > 0) {
