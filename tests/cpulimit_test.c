@@ -12833,6 +12833,103 @@ static void test_limiter_combined_scan_failure_reports_without_verbose(void) {
 }
 
 /**
+ * @brief A combined scan failure continues the current streak
+ *
+ * @note A silent watch prints the scan diagnostic once when a streak starts.
+ *       Moving from SCAN_FAILED to SCAN_FAILED_AND_STRANDED is the same
+ *       streak, so the second attempt must not print the same line again.
+ */
+static void test_limiter_scan_streak_spans_combined_failure(void) {
+    int err_pipe[2];
+    pid_t driver, waited;
+    int status = 0, exited, exit_code;
+    int assert_rc, report_count;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result;
+        struct seam_proc *frame;
+
+        close(err_pipe[0]);
+        frame = (struct seam_proc *)malloc(sizeof(struct seam_proc));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(struct seam_proc));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = 1;
+        strcpy(frame[0].command, "busy");
+
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_repeat_last = 1;
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_status_script[0] = LIMIT_PROCESS_SCAN_FAILED;
+        seam_limit_status_script[1] = LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED;
+        seam_limit_status_script_len = 2;
+
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(4096);
+    assert(capture != NULL);
+    while (total < 4095) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 4095 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    report_count = 0;
+    for (walk = strstr(capture, "Process group scan failed"); walk != NULL;
+         walk = strstr(walk + 1, "Process group scan failed")) {
+        report_count++;
+    }
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(report_count == 1);
+}
+
+/**
  * @brief A watching -e run must not end when it resolves to itself
  *
  * @note cpulimit must never signal itself, but that only ends one attempt:
@@ -22030,6 +22127,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
     RUN_TEST(test_non_lazy_scan_streak_breaks_on_no_target);
     RUN_TEST(test_limiter_combined_scan_failure_reports_without_verbose);
+    RUN_TEST(test_limiter_scan_streak_spans_combined_failure);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
     RUN_TEST(test_get_process_start_time_close_error_once_per_streak);

@@ -285,12 +285,16 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                (limit_status != LIMIT_PROCESS_NO_TARGET || lazy_mode)) {
         if (limit_status == LIMIT_PROCESS_SCAN_FAILED ||
             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
-            /* A silent run ending on a scan failure must report it. */
-            if (!cfg->verbose) {
+            /* A silent run reports the streak once, whichever scan code ends
+             * it. */
+            if (*scan_failures == 0 && !cfg->verbose) {
                 fprintf(
                     stderr,
                     "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
                     (long)found_pid);
+            }
+            if (limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
+                (*scan_failures)++;
             }
         } else if (limit_status == LIMIT_PROCESS_NO_TARGET) {
             /* A lazy NO_TARGET run has no other diagnostic. */
