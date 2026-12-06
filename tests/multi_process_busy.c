@@ -75,7 +75,7 @@ static pid_t helper_fork(void) {
 /* cppcheck-suppress constParameter */
 int main(int argc, char *argv[]) {
     int proc_idx, num_procs, status;
-    size_t idx, cleanup_idx, child_capacity;
+    size_t child_capacity;
     pid_t pid = -1, *children = NULL;
     size_t marker_len = strlen(FORK_FAIL_ARG);
 
@@ -99,11 +99,15 @@ int main(int argc, char *argv[]) {
 
     /* Create num_procs-1 child processes (total num_procs processes) */
     for (proc_idx = 1; proc_idx < num_procs; proc_idx++) {
+        size_t idx;
+
         idx = (size_t)(proc_idx - 1);
         do {
             pid = helper_fork();
         } while (pid < 0 && errno == EINTR);
         if (pid < 0) { /* fork failed */
+            size_t cleanup_idx;
+
             fprintf(stderr, "fork failed\n");
             for (cleanup_idx = 0; cleanup_idx < idx; cleanup_idx++) {
                 (void)kill(children[cleanup_idx], SIGKILL);

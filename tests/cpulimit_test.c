@@ -6167,10 +6167,9 @@ static void reap_descendants_by_name(const char *comm) {
  *       so only a name-only sweep would kill it.
  */
 static void test_reap_by_name_spares_unrelated_process(void) {
-    char *mpb_path, *child_argv[3];
+    char *mpb_path;
     char count[] = "2";
     const char *slash;
-    size_t dir_len;
     int pid_pipe[2], assert_rc;
     pid_t intermediate, sentinel, waited;
     int status;
@@ -6180,6 +6179,8 @@ static void test_reap_by_name_spares_unrelated_process(void) {
     assert(mpb_path != NULL);
     slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
     if (slash != NULL) {
+        size_t dir_len;
+
         dir_len = (size_t)(slash - argv0);
         assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
         memcpy(mpb_path, argv0, dir_len);
@@ -6204,6 +6205,8 @@ static void test_reap_by_name_spares_unrelated_process(void) {
         sentinel = fork();
         assert(sentinel >= 0);
         if (sentinel == 0) {
+            char *child_argv[3];
+
             setpgid(0, 0);
             child_argv[0] = mpb_path;
             child_argv[1] = count;
@@ -22429,19 +22432,20 @@ static void test_process_has_other_name_tristate(void) {
  *       injected second-fork failure it must still be alive.
  */
 static void test_multi_process_busy_fork_failure_is_scoped(void) {
-    char *mpb_path, *child_argv[4];
+    char *mpb_path;
     char count[] = "3";
     char fail_marker[] = "--cpulimit-test-fail-fork-after=2";
     const char *slash;
-    size_t dir_len;
     int pid_pipe[2];
-    pid_t driver, sentinel, helper, waited;
+    pid_t driver, sentinel, waited;
     int status, exited, exit_code, assert_rc, ok;
 
     mpb_path = (char *)malloc(PATH_MAX);
     assert(mpb_path != NULL);
     slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
     if (slash != NULL) {
+        size_t dir_len;
+
         dir_len = (size_t)(slash - argv0);
         assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
         memcpy(mpb_path, argv0, dir_len);
@@ -22460,6 +22464,7 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
     assert(driver >= 0);
     if (driver == 0) {
         ssize_t written;
+        pid_t helper;
 
         close(pid_pipe[0]);
         assert(setsid() > 0);
@@ -22478,6 +22483,8 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
         helper = fork();
         assert(helper >= 0);
         if (helper == 0) {
+            char *child_argv[4];
+
             child_argv[0] = mpb_path;
             child_argv[1] = count;
             child_argv[2] = fail_marker;
