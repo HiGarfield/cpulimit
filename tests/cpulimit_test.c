@@ -22727,10 +22727,11 @@ static void test_limiter_unverified_name_is_not_limited(void) {
 static void test_command_mode_with_inherited_sigchld_ignored(void) {
     struct cpulimit_cfg cfg;
     char *command_args[2];
+    char true_path[] = "/bin/true";
     pid_t child, waited;
     int status, exited, exit_code;
 
-    command_args[0] = (char *)"/bin/true";
+    command_args[0] = true_path;
     command_args[1] = NULL;
     memset(&cfg, 0, sizeof(cfg));
     cfg.program_name = "test";
