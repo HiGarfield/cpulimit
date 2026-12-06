@@ -36,6 +36,7 @@
 static int start_time_scan_error_reported = 0;
 static int start_time_close_error_reported = 0;
 static int iterator_diagnostic_reported = 0;
+static int process_read_error_reported = 0;
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -50,6 +51,7 @@ static int iterator_diagnostic_reported = 0;
  *       PROCESS_ITER_ERROR directly.
  */
 int classify_process_read_error(void) {
+    int result;
     switch (errno) {
     case 0:
     case ENOENT:
@@ -57,10 +59,16 @@ int classify_process_read_error(void) {
     case EACCES:
     case EPERM:
     case EINVAL:
-        return -1;
+        result = -1;
+        break;
     default:
-        return PROCESS_ITER_ERROR;
+        result = PROCESS_ITER_ERROR;
+        break;
     }
+    if (result != PROCESS_ITER_ERROR) {
+        process_read_error_reported = 0;
+    }
+    return result;
 }
 
 void report_iterator_diagnostic(const char *message) {
@@ -75,8 +83,9 @@ void clear_iterator_diagnostic_streak(void) {
 }
 
 void report_process_read_error(int result, const char *context) {
-    if (result == PROCESS_ITER_ERROR) {
+    if (result == PROCESS_ITER_ERROR && !process_read_error_reported) {
         perror(context);
+        process_read_error_reported = 1;
     }
 }
 

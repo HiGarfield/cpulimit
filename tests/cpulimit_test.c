@@ -21412,6 +21412,86 @@ static void run_signal_handler_module_tests(void) {
 }
 
 /**
+ * @brief Hard process-read errors are reported once per streak
+ *
+ * @note The macOS backend calls the shared reporter on every polling cycle.
+ *       A persistent hard error must not print every time; a benign read that
+ *       clears the streak allows the next hard error to be reported again.
+ */
+static void test_process_read_error_reports_hard_error_once_per_streak(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        errno = EIO;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+        errno = EIO;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+        errno = EACCES;
+        (void)classify_process_read_error();
+        errno = EIO;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "proc_pidinfo:");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "proc_pidinfo:");
+    }
+    assert(report_count == 2);
+    free(capture);
+}
+
+/**
  * @brief Iterator setup diagnostics are limited to once per streak
  *
  * @note A persistent /proc or kvm setup failure would otherwise print the
@@ -21587,6 +21667,7 @@ static void run_process_iterator_module_tests(void) {
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
     RUN_TEST(test_process_read_error_report_only_for_hard_errors);
+    RUN_TEST(test_process_read_error_reports_hard_error_once_per_streak);
     RUN_TEST(test_iterator_diagnostic_reports_once_per_streak);
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);

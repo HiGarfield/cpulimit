@@ -285,7 +285,8 @@ void clear_iterator_diagnostic_streak(void);
  * @param context Operation name passed to perror().
  *
  * @note Backends must use the shared classifier so benign process-lifetime
- *       errno values stay silent on every platform.
+ *       errno values stay silent on every platform. A hard error is reported
+ *       once per streak; a later non-hard classification clears the streak.
  */
 void report_process_read_error(int result, const char *context);
 
