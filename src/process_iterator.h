@@ -291,6 +291,14 @@ void clear_iterator_diagnostic_streak(void);
 void report_process_read_error(int result, const char *context);
 
 /**
+ * @brief End the hard-read-error streak after a completed, non-hard read.
+ *
+ * @note A successful process read or a completed scan proves the previous
+ *       failure is over, so a later hard error must be reported again.
+ */
+void clear_process_read_error_streak(void);
+
+/**
  * @brief Retrieve the next process matching the filter.
  *
  * @param iter Iterator to advance.

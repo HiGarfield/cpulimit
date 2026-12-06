@@ -21687,9 +21687,9 @@ static void run_signal_handler_module_tests(void) {
 /**
  * @brief Hard process-read errors are reported once per streak
  *
- * @note The macOS backend calls the shared reporter on every polling cycle.
- *       A persistent hard error must not print every time; a benign read that
- *       clears the streak allows the next hard error to be reported again.
+ * @note A persistent hard error must not print every time. Both a completed
+ *       read and a benign classification clear the streak, so a later hard
+ *       error is reported again.
  */
 static void test_process_read_error_reports_hard_error_once_per_streak(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
@@ -21718,6 +21718,10 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
         errno = EIO;
         result = classify_process_read_error();
         report_process_read_error(result, "proc_pidinfo");
+        errno = EIO;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+        clear_process_read_error_streak();
         errno = EIO;
         result = classify_process_read_error();
         report_process_read_error(result, "proc_pidinfo");
@@ -21760,7 +21764,7 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
         report_count++;
         walk = strstr(walk + 1, "proc_pidinfo:");
     }
-    assert(report_count == 2);
+    assert(report_count == 3);
     free(capture);
 }
 

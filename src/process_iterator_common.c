@@ -89,6 +89,10 @@ void report_process_read_error(int result, const char *context) {
     }
 }
 
+void clear_process_read_error_streak(void) {
+    process_read_error_reported = 0;
+}
+
 /**
  * @brief Determine whether a PID satisfies the iterator filter.
  *

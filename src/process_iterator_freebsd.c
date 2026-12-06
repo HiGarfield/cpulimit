@@ -392,6 +392,7 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_result == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
+        clear_process_read_error_streak();
         if (read_result != 0) {
             return -1;
         }
@@ -417,10 +418,12 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
             return PROCESS_ITER_ERROR;
         }
         if (read_result == 0) {
+            clear_process_read_error_streak();
             return 0;
         }
     }
 
+    clear_process_read_error_streak();
     return -1;
 }
 

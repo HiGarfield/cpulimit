@@ -315,6 +315,7 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (ret == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
+        clear_process_read_error_streak();
         return ret == 0 ? 0 : -1;
     }
 
@@ -365,9 +366,11 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_ret != 0) {
             continue;
         }
+        clear_process_read_error_streak();
         return 0;
     }
     iter->end_of_processes = 1;
+    clear_process_read_error_streak();
     return -1;
 }
 
