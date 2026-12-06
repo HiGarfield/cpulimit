@@ -24,6 +24,7 @@
 #endif
 
 #include "process_iterator.h"
+#include "util.h"
 
 #include <errno.h>
 #include <stddef.h>
@@ -149,6 +150,8 @@ double get_process_start_time(pid_t pid) {
     }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
+        report_allocation_failure(
+            "Memory allocation failed for the process start-time probe");
         return UNKNOWN_START_TIME;
     }
     memset(&filter, 0, sizeof(filter));
