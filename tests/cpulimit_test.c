@@ -1081,7 +1081,8 @@ static void test_util_getloadavg_validates_sample_count(void) {
  * @brief Test read_file_contents with NULL, missing, and valid files
  *
  * @note Covers all return paths of read_file_contents (Linux only);
- *       also exercises the realloc growth path with content > 256 bytes.
+ *       also exercises the realloc growth path with content larger than the
+ *       2048-byte initial buffer.
  *       Unlike a line reader, the full content is returned verbatim,
  *       including trailing newlines and carriage returns.
  */
@@ -1103,7 +1104,8 @@ static void test_util_read_file_contents(void) {
     int long_fd;
     char long_tmp_nonl[] = "/tmp/cpulimit_longnl_XXXXXX";
     int long_nonl_fd;
-    /* 300 'a' characters, filling well past the initial 256-byte buffer */
+    /* Larger than the 2048-byte initial buffer to force realloc. */
+    const int long_len = 8192;
     char *long_content;
     int li;
     int cmp_ret;
@@ -1188,50 +1190,49 @@ static void test_util_read_file_contents(void) {
     free(content);
     remove(cr_middle_tmp_file);
 
-    /* Build a 300-character content to exercise the realloc growth path */
-    long_content = (char *)malloc(300);
+    /* Build content larger than the initial buffer to force realloc. */
+    long_content = (char *)malloc((size_t)long_len);
     assert(long_content != NULL);
-    for (li = 0; li < 300; li++) {
+    for (li = 0; li < long_len; li++) {
         long_content[li] = 'a';
     }
 
     /*
-     * Content > 256 bytes followed by a newline: realloc path must be taken
-     * and the returned string must contain the full 300 'a' characters
-     * plus the trailing '\n'.
+     * Content larger than the initial buffer followed by a newline: the
+     * realloc path must be taken and the full content must be returned.
      */
     long_fd = mkstemp(long_tmp_file);
     assert(long_fd >= 0);
-    nwritten = write(long_fd, long_content, 300);
-    assert(nwritten == 300);
+    nwritten = write(long_fd, long_content, (size_t)long_len);
+    assert(nwritten == (ssize_t)long_len);
     nwritten = write(long_fd, "\n", 1);
     assert(nwritten == 1);
     close(long_fd);
     content = read_file_contents(long_tmp_file);
     assert(content != NULL);
     content_len = strlen(content);
-    assert(content_len == 301);
-    for (li = 0; li < 300; li++) {
+    assert(content_len == (size_t)long_len + 1U);
+    for (li = 0; li < long_len; li++) {
         assert(content[li] == 'a');
     }
-    assert(content[300] == '\n');
+    assert(content[long_len] == '\n');
     free(content);
     remove(long_tmp_file);
 
     /*
-     * Content > 256 bytes with no trailing newline (EOF-terminated):
-     * realloc path must be taken and the entire content must be returned.
+     * Content larger than the initial buffer with no trailing newline:
+     * the realloc path must still return the entire content.
      */
     long_nonl_fd = mkstemp(long_tmp_nonl);
     assert(long_nonl_fd >= 0);
-    nwritten = write(long_nonl_fd, long_content, 300);
-    assert(nwritten == 300);
+    nwritten = write(long_nonl_fd, long_content, (size_t)long_len);
+    assert(nwritten == (ssize_t)long_len);
     close(long_nonl_fd);
     content = read_file_contents(long_tmp_nonl);
     assert(content != NULL);
     content_len = strlen(content);
-    assert(content_len == 300);
-    for (li = 0; li < 300; li++) {
+    assert(content_len == (size_t)long_len);
+    for (li = 0; li < long_len; li++) {
         assert(content[li] == 'a');
     }
     free(content);
