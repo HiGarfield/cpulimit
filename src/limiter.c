@@ -182,7 +182,8 @@ static int resolve_target(const struct cpulimit_cfg *cfg, int pid_mode,
             fprintf(stderr, "Process with PID %ld cannot be found\n",
                     (long)cfg->target_pid);
         } else if (lazy_mode || cfg->verbose) {
-            fprintf(stderr, "Process '%s' cannot be found\n", cfg->exe_name);
+            fprintf(stderr, "Process '%s' cannot be found%s\n", cfg->exe_name,
+                    lazy_mode ? "" : ", retrying...");
         }
         return TARGET_NOT_FOUND;
     }
@@ -207,8 +208,9 @@ static int resolve_target(const struct cpulimit_cfg *cfg, int pid_mode,
 static void handle_stale_target(const struct cpulimit_cfg *cfg, int lazy_mode,
                                 pid_t found_pid, int *exit_status) {
     if (lazy_mode || cfg->verbose) {
-        fprintf(stderr, "Process %ld is no longer '%s'; not limiting it\n",
-                (long)found_pid, cfg->exe_name);
+        fprintf(stderr, "Process %ld is no longer '%s'; not limiting it%s\n",
+                (long)found_pid, cfg->exe_name,
+                lazy_mode ? "" : ", retrying...");
     }
     if (lazy_mode) {
         *exit_status = EXIT_FAILURE;
@@ -228,8 +230,9 @@ static void handle_unverifiable_target(const struct cpulimit_cfg *cfg,
                                        int *exit_status) {
     if (lazy_mode || cfg->verbose) {
         fprintf(stderr,
-                "Cannot verify process %ld is still '%s'; not limiting it\n",
-                (long)found_pid, cfg->exe_name);
+                "Cannot verify process %ld is still '%s'; not limiting it%s\n",
+                (long)found_pid, cfg->exe_name,
+                lazy_mode ? "" : ", retrying...");
     }
     if (lazy_mode) {
         *exit_status = EXIT_FAILURE;

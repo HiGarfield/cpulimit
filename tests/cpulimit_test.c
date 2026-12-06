@@ -12496,6 +12496,8 @@ static void test_limiter_run_pid_or_exe_mode_waits_without_target(void) {
     /* The quit signal ended it; the missing target did not. */
     assert(exit_code == EXIT_SUCCESS);
     assert(misses >= 4);
+    assert_hit = strstr(capture, "retrying...");
+    assert(assert_hit != NULL);
     assert_hit = strstr(capture, "Giving up");
     assert(assert_hit == NULL);
     free(capture);
