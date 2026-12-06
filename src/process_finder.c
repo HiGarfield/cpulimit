@@ -34,26 +34,46 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* One report per streak keeps polling runs from spamming stderr. */
-static int finder_diagnostic_reported = 0;
+#define FINDER_DIAGNOSTIC_KEY_SIZE 256
+
+/* One report per message stops one failure kind from hiding another. */
+static char last_finder_diagnostic[FINDER_DIAGNOSTIC_KEY_SIZE];
+
+/**
+ * @brief Print one diagnostic per consecutive streak of the same key.
+ *
+ * @param key Streak identity, usually the message itself.
+ * @param message Diagnostic to print when the streak is clear.
+ */
+static void report_finder_diagnostic_key(const char *key, const char *message) {
+    if (key == NULL || key[0] == '\0' || message == NULL) {
+        return;
+    }
+    if (strcmp(key, last_finder_diagnostic) == 0) {
+        return;
+    }
+    fprintf(stderr, "%s\n", message);
+    (void)snprintf(last_finder_diagnostic, sizeof(last_finder_diagnostic), "%s",
+                   key);
+}
 
 /**
  * @brief Print one process-finder diagnostic per consecutive streak.
  *
- * @param message Diagnostic to print when the streak is clear.
+ * @param message Diagnostic to print when its streak is clear.
+ *
+ * @note The streak is keyed by message, so a different failure is reported
+ *       even while another kind keeps recurring.
  */
 static void report_finder_diagnostic(const char *message) {
-    if (!finder_diagnostic_reported) {
-        fprintf(stderr, "%s\n", message);
-        finder_diagnostic_reported = 1;
-    }
+    report_finder_diagnostic_key(message, message);
 }
 
 /**
  * @brief End the current diagnostic streak after a completed scan.
  */
 static void clear_finder_diagnostic_streak(void) {
-    finder_diagnostic_reported = 0;
+    last_finder_diagnostic[0] = '\0';
 }
 
 /**
@@ -290,6 +310,7 @@ pid_t find_process_by_name(const char *process_name) {
                 size_t size_max = 0;
                 size_t new_cap;
                 pid_t *grown;
+                static char too_many_message[FINDER_DIAGNOSTIC_KEY_SIZE];
                 /* Use unsigned wraparound for SIZE_MAX, not a signed cast. */
                 size_max--;
                 new_cap = candidates_cap != 0 ? candidates_cap * 2
@@ -297,11 +318,11 @@ pid_t find_process_by_name(const char *process_name) {
                 /* Doubling wrapped or the byte count overflows. */
                 if (new_cap < candidates_cap ||
                     new_cap > size_max / sizeof(*candidates)) {
-                    if (!finder_diagnostic_reported) {
-                        fprintf(stderr, "Too many processes named '%s'\n",
-                                process_cmp_name);
-                        finder_diagnostic_reported = 1;
-                    }
+                    (void)snprintf(too_many_message, sizeof(too_many_message),
+                                   "Too many processes named '%s'",
+                                   process_cmp_name);
+                    report_finder_diagnostic_key("Too many processes named",
+                                                 too_many_message);
                     free(candidates);
                     free(proc);
                     if (close_process_iterator(&iter) != 0) {
