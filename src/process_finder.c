@@ -157,10 +157,10 @@ int process_name_has_non_init_match(const char *process_name) {
         report_finder_diagnostic("Failed to close process iterator");
         return -1;
     }
+    clear_finder_diagnostic_streak();
     if (scan_rc == PROCESS_ITER_ERROR) {
         return -1;
     }
-    clear_finder_diagnostic_streak();
     return found;
 }
 
@@ -333,14 +333,13 @@ pid_t find_process_by_name(const char *process_name) {
     close_rc = close_process_iterator(&iter);
     if (close_rc != 0) {
         report_finder_diagnostic("Failed to close process iterator");
+    } else {
+        clear_finder_diagnostic_streak();
     }
     /* Discard a partial scan: candidates holds only a prefix of the table. */
     if (scan_rc == PROCESS_ITER_ERROR) {
         free(candidates);
         return 0;
-    }
-    if (close_rc == 0) {
-        clear_finder_diagnostic_streak();
     }
 
     /* Re-probe the winner; a vanished one falls back. */
@@ -446,7 +445,7 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     close_rc = close_process_iterator(&iter);
     if (close_rc != 0) {
         report_finder_diagnostic("Failed to close process iterator");
-    } else if (scan_rc != PROCESS_ITER_ERROR) {
+    } else {
         clear_finder_diagnostic_streak();
     }
     return other_name;
