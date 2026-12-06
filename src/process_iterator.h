@@ -269,7 +269,8 @@ int classify_process_read_error(void);
  *        clear.
  *
  * @note Shared by the platform backends so a polling caller cannot flood
- *       stderr with the same initialization failure on every cycle.
+ *       stderr with the same initialization failure on every cycle. The
+ *       streak is keyed by message, so a different failure is still reported.
  */
 void report_iterator_diagnostic(const char *message);
 

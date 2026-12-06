@@ -21889,12 +21889,11 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
  * @brief Iterator setup diagnostics are limited to once per streak
  *
  * @note A persistent /proc or kvm setup failure would otherwise print the
- *       same backend line on every polling cycle. The child reports twice in
- *       one streak, clears it, and reports once more; exactly two lines must
- *       reach stderr.
+ *       same backend line on every polling cycle. Distinct messages get
+ *       distinct streaks, and an explicit clear starts a new one.
  */
 static void test_iterator_diagnostic_reports_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    int err_pipe[2], status, exited, exit_code, assert_rc, count_a, count_b;
     pid_t child, waited;
     size_t total = 0;
     char *capture;
@@ -21919,6 +21918,9 @@ static void test_iterator_diagnostic_reports_once_per_streak(void) {
 
         clear_iterator_diagnostic_streak();
         report_iterator_diagnostic("opendir: Permission denied");
+        report_iterator_diagnostic("opendir: Permission denied");
+        report_iterator_diagnostic("kvm_getprocs: Input/output error");
+        report_iterator_diagnostic("kvm_getprocs: Input/output error");
         report_iterator_diagnostic("opendir: Permission denied");
         clear_iterator_diagnostic_streak();
         report_iterator_diagnostic("opendir: Permission denied");
@@ -21950,13 +21952,20 @@ static void test_iterator_diagnostic_reports_once_per_streak(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
 
-    report_count = 0;
+    count_a = 0;
     walk = strstr(capture, "opendir: Permission denied");
     while (walk != NULL) {
-        report_count++;
+        count_a++;
         walk = strstr(walk + 1, "opendir: Permission denied");
     }
-    assert(report_count == 2);
+    count_b = 0;
+    walk = strstr(capture, "kvm_getprocs: Input/output error");
+    while (walk != NULL) {
+        count_b++;
+        walk = strstr(walk + 1, "kvm_getprocs: Input/output error");
+    }
+    assert(count_a == 3);
+    assert(count_b == 1);
     free(capture);
 }
 

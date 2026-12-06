@@ -32,10 +32,12 @@
 #include <string.h>
 #include <sys/types.h>
 
-/* One report per streak keeps polling runs from spamming stderr. */
+#define ITERATOR_DIAGNOSTIC_KEY_SIZE 256
+
+/* One report per message keeps different iterator failures visible. */
 static int start_time_scan_error_reported = 0;
 static int start_time_close_error_reported = 0;
-static int iterator_diagnostic_reported = 0;
+static char last_iterator_diagnostic[ITERATOR_DIAGNOSTIC_KEY_SIZE];
 static int process_read_error_reported = 0;
 
 /**
@@ -72,14 +74,19 @@ int classify_process_read_error(void) {
 }
 
 void report_iterator_diagnostic(const char *message) {
-    if (!iterator_diagnostic_reported) {
-        fprintf(stderr, "%s\n", message);
-        iterator_diagnostic_reported = 1;
+    if (message == NULL || message[0] == '\0') {
+        return;
     }
+    if (strcmp(message, last_iterator_diagnostic) == 0) {
+        return;
+    }
+    fprintf(stderr, "%s\n", message);
+    (void)snprintf(last_iterator_diagnostic, sizeof(last_iterator_diagnostic),
+                   "%s", message);
 }
 
 void clear_iterator_diagnostic_streak(void) {
-    iterator_diagnostic_reported = 0;
+    last_iterator_diagnostic[0] = '\0';
 }
 
 void report_process_read_error(int result, const char *context) {
