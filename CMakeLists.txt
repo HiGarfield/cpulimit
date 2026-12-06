@@ -140,6 +140,7 @@ add_custom_target(format
 
 if(CPULIMIT_BUILD_TESTS)
     set(CPULIMIT_VALGRIND_SUPPORTED TRUE)
+    set(CPULIMIT_VALGRIND_SKIP_REASON "a cross-compiled test binary")
     if(CMAKE_CROSSCOMPILING)
         set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
     endif()
@@ -147,6 +148,7 @@ if(CPULIMIT_BUILD_TESTS)
     if(CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-static( |$)" OR
        CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type} MATCHES "(^| )-static( |$)")
         set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
+        set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
     endif()
 
     if(CPULIMIT_VALGRIND_SUPPORTED)
@@ -164,8 +166,8 @@ if(CPULIMIT_BUILD_TESTS)
         add_custom_target(valgrind
             COMMAND
                 ${CMAKE_COMMAND} -E echo
-                "valgrind skipped: a statically linked test binary cannot be analysed"
-            COMMENT "Skipping dynamic analysis (static binary)..."
+                "valgrind skipped: ${CPULIMIT_VALGRIND_SKIP_REASON} cannot be analysed"
+            COMMENT "Skipping dynamic analysis (unsupported binary)..."
             VERBATIM
         )
     endif()
