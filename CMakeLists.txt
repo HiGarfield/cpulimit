@@ -80,8 +80,8 @@ endif()
 
 # --- 9. Check Target (Static Analysis) ---
 #
-# Runs cppcheck and clang-tidy on src/ and tests/, generating
-# per-directory report files.
+# Runs cppcheck and clang-tidy on src/ and, when tests are enabled,
+# tests/, generating per-directory report files.
 #
 # Usage:
 #   cmake --build <build-dir> --target check
