@@ -22244,7 +22244,6 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_child_wait_reaps_running_child_on_clock_failure_in_poll);
     RUN_TEST(test_child_wait_escalates_sigkill_once);
     RUN_TEST(test_sleep_timespec_returns_early_on_signal);
-    /* Deterministic timing seam tests */
 }
 
 /**
