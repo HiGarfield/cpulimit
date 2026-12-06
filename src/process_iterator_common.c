@@ -35,6 +35,7 @@
 /* One report per streak keeps polling runs from spamming stderr. */
 static int start_time_scan_error_reported = 0;
 static int start_time_close_error_reported = 0;
+static int iterator_diagnostic_reported = 0;
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -60,6 +61,17 @@ int classify_process_read_error(void) {
     default:
         return PROCESS_ITER_ERROR;
     }
+}
+
+void report_iterator_diagnostic(const char *message) {
+    if (!iterator_diagnostic_reported) {
+        fprintf(stderr, "%s\n", message);
+        iterator_diagnostic_reported = 1;
+    }
+}
+
+void clear_iterator_diagnostic_streak(void) {
+    iterator_diagnostic_reported = 0;
 }
 
 /**

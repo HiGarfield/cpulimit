@@ -67,10 +67,13 @@ int init_process_iterator(struct process_iterator *iter,
     }
     iter->proc_dir = opendir("/proc");
     if (iter->proc_dir == NULL) {
-        perror("opendir");
+        char message[128];
+        snprintf(message, sizeof(message), "opendir: %s", strerror(errno));
+        report_iterator_diagnostic(message);
         close_process_iterator(iter);
         return -1;
     }
+    clear_iterator_diagnostic_streak();
     return 0;
 }
 

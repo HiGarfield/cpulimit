@@ -263,6 +263,22 @@ int init_process_iterator(struct process_iterator *iter,
 int classify_process_read_error(void);
 
 /**
+ * @brief Report one iterator initialization diagnostic per streak.
+ *
+ * @param message Fully formatted diagnostic to print when the streak is
+ *        clear.
+ *
+ * @note Shared by the platform backends so a polling caller cannot flood
+ *       stderr with the same initialization failure on every cycle.
+ */
+void report_iterator_diagnostic(const char *message);
+
+/**
+ * @brief End the iterator diagnostic streak after a completed setup.
+ */
+void clear_iterator_diagnostic_streak(void);
+
+/**
  * @brief Retrieve the next process matching the filter.
  *
  * @param iter Iterator to advance.
