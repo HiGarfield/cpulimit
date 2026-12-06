@@ -87,7 +87,11 @@ int process_name_has_non_init_match(const char *process_name);
  *
  * @param pid PID to inspect.
  * @param process_name Expected executable name or path.
- * @return 1 only when a different executable is confirmed, 0 otherwise.
+ * @return 1 when a different executable is confirmed, 0 when a completed
+ *         scan confirms the expected one, -1 when the answer is unknown.
+ *
+ * @note Callers must not limit a PID when the answer is -1: it may already
+ *       belong to a different process.
  */
 int process_has_other_name(pid_t pid, const char *process_name);
 

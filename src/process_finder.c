@@ -423,7 +423,11 @@ pid_t find_process_by_name(const char *process_name) {
  *
  * @param pid PID to inspect.
  * @param process_name Expected executable name or path.
- * @return 1 only when a different executable is confirmed, 0 otherwise.
+ * @return 1 when a different executable is confirmed, 0 when a completed
+ *         scan confirms the expected one, -1 when the answer is unknown.
+ *
+ * @note A failed scan, setup or close must not be read as "same name": the
+ *       PID may have been recycled and must not be limited on that guess.
  */
 int process_has_other_name(pid_t pid, const char *process_name) {
     struct process_iterator iter;
@@ -436,26 +440,27 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     int close_rc;
 
     if (pid <= 0 || process_name == NULL || process_name[0] == '\0') {
-        return 0;
+        return -1;
     }
     full_path_cmp = process_name[0] == '/';
     process_cmp_name =
         full_path_cmp ? process_name : get_file_basename(process_name);
     if (process_cmp_name[0] == '\0') {
-        return 0;
+        return -1;
     }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
         report_finder_diagnostic("Memory allocation failed for the process");
-        return 0;
+        return -1;
     }
     /* A single-PID filter reads just one process entry. */
     filter.pid = pid;
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
+        report_finder_diagnostic("Failed to initialize process iterator");
         free(proc);
-        return 0;
+        return -1;
     }
     scan_rc = get_next_process(&iter, proc);
     if (scan_rc == 0 &&
@@ -466,8 +471,15 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     close_rc = close_process_iterator(&iter);
     if (close_rc != 0) {
         report_finder_diagnostic("Failed to close process iterator");
-    } else {
-        clear_finder_diagnostic_streak();
     }
+    if (scan_rc == PROCESS_ITER_ERROR) {
+        report_finder_diagnostic(
+            "Failed to read process name for verification");
+        return -1;
+    }
+    if (close_rc != 0) {
+        return other_name ? 1 : -1;
+    }
+    clear_finder_diagnostic_streak();
     return other_name;
 }

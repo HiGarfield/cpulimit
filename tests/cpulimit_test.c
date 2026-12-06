@@ -11574,6 +11574,16 @@ static int seam_close_call_count = 0;
 static int seam_next_process_fails = 0;
 
 /**
+ * @brief When set, the next single-PID iterator scan fails its first read
+ *
+ * @note Name verification opens a single-PID iterator after the name scan,
+ *       which uses filter.pid == 0. This knob fails only the former so a
+ *       limiter-level test can resolve a target and then fail to verify it.
+ */
+static int seam_single_pid_scan_fails = 0;
+static int seam_single_pid_fail_active = 0;
+
+/**
  * @brief When positive, get_next_process() reports PROCESS_ITER_ERROR after
  *        this many processes have been served in the current scan.
  *
@@ -11698,6 +11708,8 @@ static void seam_reset(void) {
     seam_list_elem_call_count = 0;
     seam_list_elem_fail_call = 0;
     seam_next_process_fails = 0;
+    seam_single_pid_scan_fails = 0;
+    seam_single_pid_fail_active = 0;
     seam_next_process_error_after = 0;
     seam_next_process_served = 0;
     seam_fail_update_after = 0;
@@ -16038,6 +16050,8 @@ int cpulimit_test_init_process_iterator(struct process_iterator *iter,
     if (iter == NULL) {
         return -1;
     }
+    seam_single_pid_fail_active =
+        seam_single_pid_scan_fails && filter != NULL && filter->pid != 0;
     seam_mark_snapshot();
     seam_frames_served++;
     seam_next_process_served = 0;
@@ -16068,7 +16082,7 @@ int cpulimit_test_get_next_process(struct process_iterator *iter,
     if (!seam_active) {
         return get_next_process(iter, proc);
     }
-    if (seam_next_process_fails) {
+    if (seam_next_process_fails || seam_single_pid_fail_active) {
         return PROCESS_ITER_ERROR;
     }
     if (seam_next_process_error_after > 0 &&
@@ -22215,6 +22229,81 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
 }
 
 /**
+ * @brief Name verification distinguishes same, different and unknown
+ *
+ * @note A failed scan or close used to return 0, which the limiter read as
+ *       "still the target". All three failure paths must now say unknown so
+ *       a recycled PID is never limited on a guess.
+ */
+static void test_process_has_other_name_tristate(void) {
+    struct seam_proc *frame;
+    int same, other, scan_fail, init_fail, close_fail;
+
+    frame = (struct seam_proc *)malloc(sizeof(*frame));
+    assert(frame != NULL);
+
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = (pid_t)SEAM_TARGET_PID;
+    frame[0].ppid = (pid_t)1;
+    strcpy(frame[0].command, "busy");
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    same = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(same == 0);
+
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = (pid_t)SEAM_TARGET_PID;
+    frame[0].ppid = (pid_t)1;
+    strcpy(frame[0].command, "other");
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    other = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(other == 1);
+
+    seam_reset();
+    seam_active = 1;
+    seam_next_process_fails = 1;
+    test_mute_output();
+    scan_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(scan_fail == -1);
+
+    seam_reset();
+    seam_active = 1;
+    seam_init_fails = 1;
+    test_mute_output();
+    init_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(init_fail == -1);
+
+    seam_reset();
+    seam_active = 1;
+    seam_close_fails = 1;
+    test_mute_output();
+    close_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(close_fail == -1);
+
+    free(frame);
+}
+
+/**
  * @brief Run the PROCESS_FINDER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22230,6 +22319,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_rejects_partial_scan);
     RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);
     RUN_TEST(test_find_by_name_reports_distinct_errors_in_one_streak);
+    RUN_TEST(test_process_has_other_name_tristate);
     RUN_TEST(test_find_by_name_streak_clears_after_partial_scan);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
@@ -22259,6 +22349,66 @@ static void run_limit_process_module_tests(void) {
 }
 
 /**
+ * @brief An unverified -e target must not reach limit_process()
+ *
+ * @note The name scan resolves a PID, then the single-PID verification scan
+ *       fails. The old fail-open check returned "same name", so the limiter
+ *       went on to limit a PID it could no longer identify.
+ */
+static void test_limiter_unverified_name_is_not_limited(void) {
+    struct cpulimit_cfg cfg;
+    struct seam_proc *frame;
+    pid_t child, waited;
+    int status, exited, exit_code;
+
+    frame = (struct seam_proc *)malloc(sizeof(*frame));
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = (pid_t)SEAM_TARGET_PID;
+    frame[0].ppid = (pid_t)1;
+    strcpy(frame[0].command, "target");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "target";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 1;
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int mode_result, calls;
+
+        alarm(10);
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_process_status = LIMIT_PROCESS_OK;
+        seam_single_pid_scan_fails = 1;
+        configure_signal_handler();
+        test_mute_output();
+        mode_result = run_pid_or_exe_mode(&cfg);
+        calls = seam_limit_process_calls;
+        test_unmute_output();
+        seam_active = 0;
+        seam_reset();
+        alarm(0);
+        _exit(mode_result == EXIT_FAILURE && calls == 0 ? EXIT_SUCCESS : 42);
+    }
+    free(frame);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22269,6 +22419,7 @@ static void run_limiter_module_tests(void) {
     printf("\n=== LIMITER MODULE TESTS ===\n");
     RUN_TEST(test_limiter_run_command_mode);
     RUN_TEST(test_limiter_run_pid_or_exe_mode);
+    RUN_TEST(test_limiter_unverified_name_is_not_limited);
     RUN_TEST(test_limiter_run_command_mode_nonexistent);
     RUN_TEST(test_limiter_run_command_mode_bad_shebang);
     RUN_TEST(test_script_check_defers_on_truncated_shebang);

@@ -216,6 +216,27 @@ static void handle_stale_target(const struct cpulimit_cfg *cfg, int lazy_mode,
 }
 
 /**
+ * @brief Record that a resolved PID could not be verified by name.
+ *
+ * @param cfg Configuration naming the target.
+ * @param lazy_mode Effective laziness of this run.
+ * @param found_pid The PID whose name could not be re-read.
+ * @param exit_status In/out: the run's exit status.
+ */
+static void handle_unverifiable_target(const struct cpulimit_cfg *cfg,
+                                       int lazy_mode, pid_t found_pid,
+                                       int *exit_status) {
+    if (lazy_mode || cfg->verbose) {
+        fprintf(stderr,
+                "Cannot verify process %ld is still '%s'; not limiting it\n",
+                (long)found_pid, cfg->exe_name);
+    }
+    if (lazy_mode) {
+        *exit_status = EXIT_FAILURE;
+    }
+}
+
+/**
  * @brief Limit one resolved target and leave it running afterwards.
  *
  * @param cfg Configuration naming the target.
@@ -330,6 +351,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     /* Non-lazy mode keeps re-resolving the target for as long as it runs. */
     while (!is_quit_flag_set()) {
         pid_t found_pid;
+        int name_check;
         int resolved = resolve_target(cfg, pid_mode, lazy_mode, &found_pid);
 
         if (resolved == TARGET_UNCONTROLLABLE || resolved == TARGET_NOT_FOUND) {
@@ -348,14 +370,22 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
             if (lazy_mode) {
                 exit_status = EXIT_FAILURE;
             }
-        } else if (!pid_mode &&
-                   process_has_other_name(found_pid, cfg->exe_name)) {
-            /* -e may have matched a recycled PID. */
-            scan_failures = 0;
-            handle_stale_target(cfg, lazy_mode, found_pid, &exit_status);
         } else {
-            limit_and_resume_target(cfg, lazy_mode, found_pid, &exit_status,
-                                    &scan_failures);
+            name_check =
+                pid_mode ? 0 : process_has_other_name(found_pid, cfg->exe_name);
+            if (name_check > 0) {
+                /* -e may have matched a recycled PID. */
+                scan_failures = 0;
+                handle_stale_target(cfg, lazy_mode, found_pid, &exit_status);
+            } else if (name_check < 0) {
+                /* An unverified PID must not be limited. */
+                scan_failures = 0;
+                handle_unverifiable_target(cfg, lazy_mode, found_pid,
+                                           &exit_status);
+            } else {
+                limit_and_resume_target(cfg, lazy_mode, found_pid, &exit_status,
+                                        &scan_failures);
+            }
         }
 
         if (lazy_mode || is_quit_flag_set() || exit_status != EXIT_SUCCESS) {
