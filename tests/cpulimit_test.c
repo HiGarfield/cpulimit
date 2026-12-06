@@ -6138,6 +6138,8 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
     int child_status;
     pid_t assert_pid;
     const struct timespec poll_wait = {0, 100000000L}; /* 100 ms */
+    const char *slash;
+    size_t dir_len;
 
     /* Locate the multi_process_busy helper built alongside the tests.
        PATH_MAX-sized stack buffers exceed the frame-size budget; use heap. */
@@ -6145,17 +6147,21 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
     if (mpb_path == NULL) {
         return;
     }
-    if (snprintf(mpb_path, PATH_MAX, "%s/tests/multi_process_busy",
-                 getenv("CPULIMIT_BUILD_DIR") != NULL
-                     ? getenv("CPULIMIT_BUILD_DIR")
-                     : ".") >= (int)PATH_MAX) {
-        free(mpb_path);
-        return;
+    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
+    if (slash != NULL) {
+        dir_len = (size_t)(slash - argv0);
+        if (dir_len > PATH_MAX - sizeof("/multi_process_busy")) {
+            free(mpb_path);
+            return;
+        }
+        memcpy(mpb_path, argv0, dir_len);
+        memcpy(mpb_path + dir_len, "/multi_process_busy",
+               sizeof("/multi_process_busy"));
+    } else {
+        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
     }
-    if (access(mpb_path, X_OK) != 0) {
-        free(mpb_path);
-        return; /* Helper not built in this layout; skip */
-    }
+    /* A missing helper is a build layout failure, not a silent skip. */
+    assert(access(mpb_path, X_OK) == 0);
 
 #if defined(__linux__)
     /*
@@ -6216,11 +6222,11 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
         child_argv[1] = proc_count;
         child_argv[2] = NULL;
         /*
-         * The path comes from CPULIMIT_BUILD_DIR, which is set by the build
-         * and names this project's own helper binary; nothing untrusted
-         * reaches execv() here. The taint analysis cannot know that: it
-         * sees an environment variable and a system call, and the X_OK
-         * check made before the fork is not a sanitizer it recognises.
+         * The path is built from the test binary's own directory and names
+         * this project's helper binary; nothing untrusted reaches execv().
+         * The taint analysis cannot know that: it sees argv[0] and a system
+         * call, and the X_OK check before the fork is not a sanitizer it
+         * recognises.
          */
         /* NOLINTNEXTLINE(clang-analyzer-optin.taint.GenericTaint) */
         execv(mpb_path, child_argv);
