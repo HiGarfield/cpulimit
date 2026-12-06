@@ -22055,7 +22055,7 @@ static void test_process_read_error_report_only_for_hard_errors(void) {
  *       closedir() used to bypass that gate on every polling cycle.
  */
 static void test_close_iterator_does_not_print_directly(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, close_rc;
+    int err_pipe[2], status, exited, exit_code, assert_rc;
     pid_t child, waited;
     size_t total = 0;
     char *capture;
@@ -22069,7 +22069,7 @@ static void test_close_iterator_does_not_print_directly(void) {
     if (child == 0) {
         struct process_iterator iter;
         DIR *dir;
-        int dup_result, fd;
+        int dup_result, fd, close_rc;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
