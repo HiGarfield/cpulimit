@@ -4,9 +4,10 @@
 #
 # The refactorings in R-A .. R-H must be behaviour preserving. "Behaviour"
 # here means: every line on stdout and stderr (wording, stream, order), the
-# exit code, every signal cpulimit sends, and whether any process is left
-# stopped when a run ends. This script pins all of that down so a later
-# change can be replayed against it.
+# exit code, and whether any process is left stopped when a run ends. This
+# script pins those down so a later change can be replayed against it. Signal
+# sequences are covered by the deterministic seams in tests/cpulimit_test.c,
+# not by this script.
 #
 #   bash tools/behaviour_baseline.sh          # rewrite baseline/*.txt
 #   bash tools/behaviour_baseline.sh --check  # replay and diff (exit 1 on drift)
