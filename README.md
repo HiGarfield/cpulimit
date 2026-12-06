@@ -143,7 +143,7 @@ match it can control.
   # Limit process 1234 to 50% of one core.
   cpulimit -l 50 -p 1234
 
-  # Limit every process named "myapp" to 50% of one core.
+  # Limit the selected process named "myapp" to 50% of one core.
   cpulimit -l 50 -e myapp
 
   # Run "myapp --option" limited to 50% of one core.
