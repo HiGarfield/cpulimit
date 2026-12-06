@@ -37,7 +37,6 @@
 #include <limits.h>
 #include <mach/mach_time.h>
 #include <stddef.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/proc.h>
@@ -266,14 +265,12 @@ static int get_proc_taskinfo(pid_t pid, struct proc_taskallinfo *task_info) {
         if (bytes > 0) {
             return -1;
         }
-        read_result = classify_process_read_error();
         /* A non-positive return without errno is a real lookup failure. */
         if (errno == 0) {
-            read_result = PROCESS_ITER_ERROR;
-            fprintf(stderr, "proc_pidinfo returned %d\n", bytes);
-        } else {
-            report_process_read_error(read_result, "proc_pidinfo");
+            errno = EIO;
         }
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "proc_pidinfo");
         return read_result;
     }
     if (task_info->pbsd.pbi_status == SZOMB) {
