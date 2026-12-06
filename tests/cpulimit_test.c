@@ -13774,9 +13774,8 @@ static void test_limiter_pid_mode_is_always_lazy(void) {
 static void
 test_limiter_run_command_mode_reports_child_exit_on_limit_failure(void) {
     int pipe_fds[2];
-    int ret, waited, exited, exit_code;
+    int ret, waited, exited, exit_code, status;
     pid_t pid;
-    int status;
     char *err_buf;
     size_t err_len;
     struct cpulimit_cfg cfg;
