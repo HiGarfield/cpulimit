@@ -2665,9 +2665,12 @@ static void test_signal_handler_race_rapid_all_signals(void) {
          * Unblock all signals atomically. All five signals sent by the
          * parent should be pending; sigsuspend delivers the first one
          * (implementation-defined order). The remaining signals are
-         * cleared harmlessly when _exit() is called.
+         * cleared harmlessly when _exit() is called. The alarm keeps a
+         * missed delivery from hanging the whole suite.
          */
+        alarm(5);
         sigsuspend(&empty_mask);
+        alarm(0);
 
         if (!is_quit_flag_set()) {
             _exit(2);
