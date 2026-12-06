@@ -21405,6 +21405,82 @@ static void test_iterator_diagnostic_reports_once_per_streak(void) {
 }
 
 /**
+ * @brief Benign process-read errno values must not print hard errors
+ *
+ * @note macOS used to call perror() for EACCES, ENOENT and EINVAL even though
+ *       the shared classifier treats them as normal process-lifetime races.
+ *       The child drives one benign and one hard error through the shared
+ *       reporter; exactly one diagnostic must reach stderr.
+ */
+static void test_process_read_error_report_only_for_hard_errors(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        errno = EACCES;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+        errno = EIO;
+        result = classify_process_read_error();
+        report_process_read_error(result, "proc_pidinfo");
+
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "proc_pidinfo:");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "proc_pidinfo:");
+    }
+    assert(report_count == 1);
+    free(capture);
+}
+
+/**
  * @brief Run the PROCESS_ITERATOR MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -21428,6 +21504,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_hard_read_error);
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
+    RUN_TEST(test_process_read_error_report_only_for_hard_errors);
     RUN_TEST(test_iterator_diagnostic_reports_once_per_streak);
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);

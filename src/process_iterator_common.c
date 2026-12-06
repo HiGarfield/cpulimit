@@ -74,6 +74,12 @@ void clear_iterator_diagnostic_streak(void) {
     iterator_diagnostic_reported = 0;
 }
 
+void report_process_read_error(int result, const char *context) {
+    if (result == PROCESS_ITER_ERROR) {
+        perror(context);
+    }
+}
+
 /**
  * @brief Determine whether a PID satisfies the iterator filter.
  *

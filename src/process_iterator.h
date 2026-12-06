@@ -279,6 +279,17 @@ void report_iterator_diagnostic(const char *message);
 void clear_iterator_diagnostic_streak(void);
 
 /**
+ * @brief Report a failed process-table read only when it is a hard error.
+ *
+ * @param result Outcome from classify_process_read_error().
+ * @param context Operation name passed to perror().
+ *
+ * @note Backends must use the shared classifier so benign process-lifetime
+ *       errno values stay silent on every platform.
+ */
+void report_process_read_error(int result, const char *context);
+
+/**
  * @brief Retrieve the next process matching the filter.
  *
  * @param iter Iterator to advance.

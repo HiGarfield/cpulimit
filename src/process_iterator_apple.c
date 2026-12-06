@@ -271,8 +271,8 @@ static int get_proc_taskinfo(pid_t pid, struct proc_taskallinfo *task_info) {
         if (errno == 0) {
             read_result = PROCESS_ITER_ERROR;
             fprintf(stderr, "proc_pidinfo returned %d\n", bytes);
-        } else if (errno != ESRCH && errno != EPERM) {
-            perror("proc_pidinfo");
+        } else {
+            report_process_read_error(read_result, "proc_pidinfo");
         }
         return read_result;
     }
