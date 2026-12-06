@@ -117,9 +117,13 @@ pid_t long_to_pid_t(long long_pid);
 void report_allocation_failure(const char *message);
 
 /**
- * @brief End the allocation failure streak after a successful allocation.
+ * @brief End one allocation failure streak after a successful allocation.
+ *
+ * @param message Diagnostic previously passed to report_allocation_failure().
+ *
+ * @note A success at a different allocation site must not clear this streak.
  */
-void clear_allocation_failure_streak(void);
+void clear_allocation_failure_streak(const char *message);
 
 #ifdef __cplusplus
 }

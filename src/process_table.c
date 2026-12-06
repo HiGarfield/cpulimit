@@ -68,7 +68,8 @@ int init_process_table(struct process_table *proc_table, size_t hash_size) {
             "Memory allocation failed for the process table");
         return -1;
     }
-    clear_allocation_failure_streak();
+    clear_allocation_failure_streak(
+        "Memory allocation failed for the process table");
     return 0;
 }
 
@@ -129,7 +130,8 @@ int add_to_process_table(struct process_table *proc_table,
             return -1;
         }
         init_list(proc_table->buckets[bucket_idx]);
-        clear_allocation_failure_streak();
+        clear_allocation_failure_streak(
+            "Memory allocation failed for the process list");
     }
     if (find_process_in_list_by_pid(proc_table->buckets[bucket_idx],
                                     proc->pid) == NULL) {

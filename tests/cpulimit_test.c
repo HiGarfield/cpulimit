@@ -21610,14 +21610,14 @@ static void run_time_util_module_tests(void) {
 }
 
 /**
- * @brief Allocation failures are reported once per streak
+ * @brief Allocation failures are reported once per site per streak
  *
- * @note Polling loops retry allocations, so a persistent failure must not
- *       print the same diagnostic every cycle. A successful allocation clears
- *       the streak and allows the next failure to be reported.
+ * @note Polling loops retry allocations, so a persistent failure at one site
+ *       must not print every cycle. A different site has its own streak, and
+ *       a success at a different site must not clear it.
  */
 static void test_allocation_failure_reports_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    int err_pipe[2], status, exited, exit_code, assert_rc, count_a, count_b;
     pid_t child, waited;
     size_t total = 0;
     char *capture;
@@ -21632,6 +21632,9 @@ static void test_allocation_failure_reports_once_per_streak(void) {
     assert(child >= 0);
     if (child == 0) {
         int dup_result;
+        const char *msg_a = "Memory allocation failed for the new list node";
+        const char *msg_b =
+            "Memory allocation failed for the process start-time probe";
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -21640,14 +21643,17 @@ static void test_allocation_failure_reports_once_per_streak(void) {
         }
         close(err_pipe[1]);
 
-        clear_allocation_failure_streak();
-        report_allocation_failure(
-            "Memory allocation failed for the new list node");
-        report_allocation_failure(
-            "Memory allocation failed for the new list node");
-        clear_allocation_failure_streak();
-        report_allocation_failure(
-            "Memory allocation failed for the new list node");
+        clear_allocation_failure_streak(msg_a);
+        report_allocation_failure(msg_a);
+        report_allocation_failure(msg_a);
+        report_allocation_failure(msg_b);
+        report_allocation_failure(msg_b);
+        clear_allocation_failure_streak(msg_a);
+        report_allocation_failure(msg_b);
+        clear_allocation_failure_streak(msg_b);
+        report_allocation_failure(msg_b);
+        clear_allocation_failure_streak(msg_b);
+        report_allocation_failure(msg_a);
 
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
@@ -21676,14 +21682,24 @@ static void test_allocation_failure_reports_once_per_streak(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
 
-    report_count = 0;
+    count_a = 0;
     walk = strstr(capture, "Memory allocation failed for the new list node");
     while (walk != NULL) {
-        report_count++;
+        count_a++;
         walk =
             strstr(walk + 1, "Memory allocation failed for the new list node");
     }
-    assert(report_count == 2);
+    count_b = 0;
+    walk = strstr(capture,
+                  "Memory allocation failed for the process start-time probe");
+    while (walk != NULL) {
+        count_b++;
+        walk = strstr(walk + 1,
+                      "Memory allocation failed for the process start-time "
+                      "probe");
+    }
+    assert(count_a == 2);
+    assert(count_b == 2);
     free(capture);
 }
 

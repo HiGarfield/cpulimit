@@ -27,6 +27,7 @@
 
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/resource.h>
 
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -41,18 +42,27 @@
 
 #include <stdlib.h>
 
-/* One report per streak keeps polling runs from spamming stderr. */
-static int allocation_failure_reported = 0;
+#define ALLOCATION_DIAGNOSTIC_KEY_SIZE 256
+
+/* One report per message keeps one allocation site from hiding another. */
+static char last_allocation_failure[ALLOCATION_DIAGNOSTIC_KEY_SIZE];
 
 void report_allocation_failure(const char *message) {
-    if (!allocation_failure_reported) {
-        fprintf(stderr, "%s\n", message);
-        allocation_failure_reported = 1;
+    if (message == NULL || message[0] == '\0') {
+        return;
     }
+    if (strcmp(message, last_allocation_failure) == 0) {
+        return;
+    }
+    fprintf(stderr, "%s\n", message);
+    (void)snprintf(last_allocation_failure, sizeof(last_allocation_failure),
+                   "%s", message);
 }
 
-void clear_allocation_failure_streak(void) {
-    allocation_failure_reported = 0;
+void clear_allocation_failure_streak(const char *message) {
+    if (message != NULL && strcmp(message, last_allocation_failure) == 0) {
+        last_allocation_failure[0] = '\0';
+    }
 }
 
 /* uClibc/uClibc-ng before 1.0.42 lacks getloadavg(); use sysinfo() here. */

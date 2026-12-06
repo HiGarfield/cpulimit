@@ -154,6 +154,8 @@ double get_process_start_time(pid_t pid) {
             "Memory allocation failed for the process start-time probe");
         return UNKNOWN_START_TIME;
     }
+    clear_allocation_failure_streak(
+        "Memory allocation failed for the process start-time probe");
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
     if (init_process_iterator(&iter, &filter) != 0) {

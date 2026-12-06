@@ -67,7 +67,8 @@ struct list_node *add_list_elem(struct list *lst, void *elem) {
             "Memory allocation failed for the new list node");
         return NULL;
     }
-    clear_allocation_failure_streak();
+    clear_allocation_failure_streak(
+        "Memory allocation failed for the new list node");
     new_node->data = elem;
     new_node->previous = lst->last;
     new_node->next = NULL;
