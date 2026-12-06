@@ -22591,6 +22591,12 @@ static void test_limiter_unverified_name_is_not_limited(void) {
     cfg.cpu_limit = 0.5;
     cfg.lazy_mode = 1;
 
+    /* Copy the frame into seam static storage before forking, then release
+       the malloc block so the child inherits no unreachable allocation. */
+    seam_reset();
+    seam_push_frame(frame, 1);
+    free(frame);
+
     fflush(stdout);
     fflush(stderr);
     child = fork();
@@ -22599,8 +22605,6 @@ static void test_limiter_unverified_name_is_not_limited(void) {
         int mode_result, calls;
 
         alarm(10);
-        seam_reset();
-        seam_push_frame(frame, 1);
         seam_active = 1;
         seam_hook_limit_process = 1;
         seam_limit_process_status = LIMIT_PROCESS_OK;
@@ -22615,7 +22619,6 @@ static void test_limiter_unverified_name_is_not_limited(void) {
         alarm(0);
         _exit(mode_result == EXIT_FAILURE && calls == 0 ? EXIT_SUCCESS : 42);
     }
-    free(frame);
 
     waited = waitpid(child, &status, 0);
     assert(waited == child);
