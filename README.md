@@ -199,8 +199,10 @@ status of a command that did start and was then terminated by signal N. Once
 the command runs and limiting completes without error, cpulimit steps aside
 and reports the command's own status instead:
 `cpulimit -l 50 -- sh -c 'exit 7'` exits 7. If limiting stops early or cannot
-be applied, cpulimit warns with the command's status but exits 1. With `-p` or
-`-e` there is no command to report on, so the status is always cpulimit's own.
+be applied, cpulimit warns with the command's status but exits 1. When the
+command exits before cpulimit can build its target group, cpulimit reports the
+command's own status without a warning. With `-p` or `-e` there is no command
+to report on, so the status is always cpulimit's own.
 
 ## Uninstall
 
