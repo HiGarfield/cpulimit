@@ -6060,16 +6060,41 @@ static void test_process_finder_find_by_name_alias(void) {
  */
 #if defined(__linux__)
 /**
- * @brief Kill every process whose command name equals "comm"
+ * @brief Check that a PID is present and not a zombie
+ *
+ * @param pid PID to inspect.
+ * @return 1 when the process is alive, 0 otherwise.
+ *
+ * @note kill(pid, 0) still succeeds for a zombie, so it cannot detect a
+ *       recently killed process that init has not reaped yet.
+ */
+static int process_is_running(pid_t pid) {
+    char statfile[64], *buffer, state;
+    const char *p;
+    int parsed;
+
+    if (snprintf(statfile, sizeof(statfile), "/proc/%ld/stat", (long)pid) >=
+        (int)sizeof(statfile)) {
+        return 0;
+    }
+    buffer = read_file_contents(statfile);
+    if (buffer == NULL) {
+        return 0;
+    }
+    p = strrchr(buffer, ')');
+    parsed = p != NULL ? sscanf(p + 1, " %c", &state) : 0;
+    free(buffer);
+    return parsed == 1 && state != 'Z' && state != 'X' && state != 'x';
+}
+
+/**
+ * @brief Kill this test's same-named descendants only
  *
  * @param comm Process command name to hunt for
- * @note find_process_by_name() scans the whole system by name, so the
- *       ancestor-preference check in this test is only deterministic when
- *       exactly one same-named process tree exists. A previous (possibly
- *       interrupted) run or a concurrently injected process sharing the
- *       "multi_process_busy" name would otherwise be matched first and
- *       break the assertion. Reaping all such processes before forking
- *       this test's own tree guarantees a clean, single-tree environment.
+ * @note A name-only sweep used to SIGKILL unrelated processes belonging to
+ *       another test tree or to the user. Only descendants of the current
+ *       test process may be reaped here; an orphan from an interrupted run
+ *       is deliberately left alone.
  *
  *       Matching has to work the way find_process_by_name() does, on the
  *       basename of argv[0] from /proc/[pid]/cmdline: the comm field of
@@ -6077,7 +6102,7 @@ static void test_process_finder_find_by_name_alias(void) {
  *       "multi_process_busy" reads back as "multi_process_b" there and a
  *       comparison against it never matches anything.
  */
-static void reap_all_by_name(const char *comm) {
+static void reap_descendants_by_name(const char *comm) {
     DIR *proc_dir;
     const struct dirent *entry;
     const char *wanted;
@@ -6119,13 +6144,93 @@ static void reap_all_by_name(const char *comm) {
         for (idx = 0; name[idx] != '\0'; idx++) {
             ;
         }
-        if (name[0] != '\0' && strcmp(get_file_basename(name), wanted) == 0) {
-            /* Same-named process: kill it for a clean scan. */
+        if (name[0] != '\0' && strcmp(get_file_basename(name), wanted) == 0 &&
+            is_child_of(pid, getpid())) {
+            /* Only this test's own descendants may be reaped. */
             kill(pid, SIGKILL);
         }
         free(name);
     }
     closedir(proc_dir);
+}
+#endif /* __linux__ */
+
+#if defined(__linux__)
+/**
+ * @brief Name-based cleanup must leave unrelated same-named processes alive
+ *
+ * @note The old sweep killed every process with this basename. The sentinel
+ *       here execs the helper, then is reparented away from the test process,
+ *       so only a name-only sweep would kill it.
+ */
+static void test_reap_by_name_spares_unrelated_process(void) {
+    char *mpb_path, *child_argv[3];
+    char count[] = "2";
+    const char *slash;
+    size_t dir_len;
+    int pid_pipe[2], assert_rc;
+    pid_t intermediate, sentinel, waited;
+    int status;
+    const struct timespec settle = {0, 100000000L};
+
+    mpb_path = (char *)malloc(PATH_MAX);
+    assert(mpb_path != NULL);
+    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
+    if (slash != NULL) {
+        dir_len = (size_t)(slash - argv0);
+        assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
+        memcpy(mpb_path, argv0, dir_len);
+        memcpy(mpb_path + dir_len, "/multi_process_busy",
+               sizeof("/multi_process_busy"));
+    } else {
+        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
+    }
+    assert(access(mpb_path, X_OK) == 0);
+
+    assert_rc = pipe(pid_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    intermediate = fork();
+    assert(intermediate >= 0);
+    if (intermediate == 0) {
+        ssize_t written;
+
+        close(pid_pipe[0]);
+        assert(setsid() > 0);
+        sentinel = fork();
+        assert(sentinel >= 0);
+        if (sentinel == 0) {
+            setpgid(0, 0);
+            child_argv[0] = mpb_path;
+            child_argv[1] = count;
+            child_argv[2] = NULL;
+            execv(mpb_path, child_argv);
+            _exit(EXIT_FAILURE);
+        }
+        written = write(pid_pipe[1], &sentinel, sizeof(sentinel));
+        close(pid_pipe[1]);
+        _exit(written == (ssize_t)sizeof(sentinel) ? EXIT_SUCCESS
+                                                   : EXIT_FAILURE);
+    }
+    close(pid_pipe[1]);
+    while (read(pid_pipe[0], &sentinel, sizeof(sentinel)) < 0 &&
+           errno == EINTR) {
+        ;
+    }
+    close(pid_pipe[0]);
+    waited = waitpid(intermediate, &status, 0);
+    assert(waited == intermediate);
+    sleep_timespec(&settle);
+    assert(process_is_running(sentinel));
+
+    reap_descendants_by_name("multi_process_busy");
+    sleep_timespec(&settle);
+    assert(process_is_running(sentinel));
+    (void)kill(-sentinel, SIGKILL);
+    (void)kill(sentinel, SIGKILL);
+    sleep_timespec(&settle);
+    free(mpb_path);
 }
 #endif /* __linux__ */
 
@@ -6171,7 +6276,7 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
      * injected same-named process would otherwise be matched first and
      * break the ancestor-preference assertion (flaky / non-deterministic).
      */
-    reap_all_by_name("multi_process_busy");
+    reap_descendants_by_name("multi_process_busy");
 #endif /* __linux__ */
 
     /*
@@ -22434,6 +22539,9 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_name_alias);
     RUN_TEST(test_process_finder_find_by_name_ancestor_pref);
     RUN_TEST(test_multi_process_busy_fork_failure_is_scoped);
+#if defined(__linux__)
+    RUN_TEST(test_reap_by_name_spares_unrelated_process);
+#endif
 }
 
 /**
