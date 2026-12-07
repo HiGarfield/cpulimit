@@ -23068,6 +23068,7 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
+        struct sigaction current_chld;
         int mode_result;
 
         (void)signal(SIGCHLD, SIG_IGN);
@@ -23082,6 +23083,12 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
         seam_hook_limit_process = 1;
         seam_limit_process_status = LIMIT_PROCESS_OK;
         configure_signal_handler();
+        if (sigaction(SIGCHLD, NULL, &current_chld) != 0) {
+            _exit(43);
+        }
+        if (current_chld.sa_handler != SIG_DFL) {
+            _exit(44);
+        }
         test_mute_output();
         mode_result = run_command_mode(&cfg);
         test_unmute_output();
@@ -23094,6 +23101,9 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
     exited = WIFEXITED(status);
     exit_code = WEXITSTATUS(status);
     assert(exited);
+    if (exit_code != EXIT_SUCCESS) {
+        fprintf(stderr, "(SIGCHLD child exit %d)\n", exit_code);
+    }
     assert(exit_code == EXIT_SUCCESS);
 }
 

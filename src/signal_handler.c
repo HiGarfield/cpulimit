@@ -29,7 +29,6 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
 /**
  * @brief Quit flag set by the termination-signal handler.
@@ -133,7 +132,6 @@ error:
  * @note Exits with an error when the mask or a registration fails.
  */
 void configure_signal_handler(void) {
-    struct sigaction chld_action;
     sigset_t *block_mask = NULL, *old_mask = NULL;
     /* Every error path after the block must restore the original mask. */
     int blocked = 0;
@@ -171,15 +169,9 @@ void configure_signal_handler(void) {
     }
 
     /* An inherited SIG_IGN would auto-reap command children and break the
-       exit-status contract, so make SIGCHLD waitable again. */
-    memset(&chld_action, 0, sizeof(chld_action));
-    chld_action.sa_handler = SIG_DFL;
-    ret = sigemptyset(&chld_action.sa_mask);
-    if (ret != 0) {
-        perror("sigemptyset");
-        goto error;
-    }
-    if (sigaction(SIGCHLD, &chld_action, NULL) != 0) {
+       exit-status contract, so make SIGCHLD waitable again. Use signal():
+       BSD libc keeps historical SIGCHLD state that this call clears. */
+    if (signal(SIGCHLD, SIG_DFL) == SIG_ERR) {
         perror("Failed to reset SIGCHLD");
         goto error;
     }
