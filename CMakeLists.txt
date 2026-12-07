@@ -50,6 +50,19 @@ find_program(CPPCHECK_EXECUTABLE cppcheck)
 find_program(CLANG_TIDY_EXECUTABLE clang-tidy)
 find_program(VALGRIND_EXECUTABLE valgrind)
 
+# Decide whether valgrind can run before warning about a missing tool.
+set(CPULIMIT_VALGRIND_SUPPORTED TRUE)
+set(CPULIMIT_VALGRIND_SKIP_REASON "a cross-compiled test binary")
+if(CMAKE_CROSSCOMPILING)
+    set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
+endif()
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _cpulimit_build_type)
+if(CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-static( |$)" OR
+   CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type} MATCHES "(^| )-static( |$)")
+    set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
+    set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
+endif()
+
 if(NOT CLANG_FORMAT_EXECUTABLE)
     message(WARNING
         "clang-format not found; 'format' target will fail at build time. "
@@ -71,7 +84,8 @@ if(NOT CLANG_TIDY_EXECUTABLE)
     )
 endif()
 
-if(CPULIMIT_BUILD_TESTS AND NOT VALGRIND_EXECUTABLE)
+if(CPULIMIT_BUILD_TESTS AND CPULIMIT_VALGRIND_SUPPORTED AND
+   NOT VALGRIND_EXECUTABLE)
     message(WARNING
         "valgrind not found; 'valgrind' target will fail at build time. "
         "Install valgrind to enable dynamic analysis."
@@ -139,18 +153,6 @@ add_custom_target(format
 #   cmake --build <build-dir> --target valgrind
 
 if(CPULIMIT_BUILD_TESTS)
-    set(CPULIMIT_VALGRIND_SUPPORTED TRUE)
-    set(CPULIMIT_VALGRIND_SKIP_REASON "a cross-compiled test binary")
-    if(CMAKE_CROSSCOMPILING)
-        set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
-    endif()
-    string(TOUPPER "${CMAKE_BUILD_TYPE}" _cpulimit_build_type)
-    if(CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-static( |$)" OR
-       CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type} MATCHES "(^| )-static( |$)")
-        set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
-        set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
-    endif()
-
     if(CPULIMIT_VALGRIND_SUPPORTED)
         add_custom_target(valgrind
             COMMAND
