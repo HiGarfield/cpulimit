@@ -498,7 +498,7 @@ sc_15c_signal_hup() {
 }
 
 sc_16_sigkill_escalation() {
-    DESC="cpulimit -l 50 -- sh -c 'trap \"\" TERM; sleep 30' (then SIGTERM)"
+    DESC="cpulimit -l 50 -- /bin/sh -c 'trap \"\" TERM; sleep 30' (then SIGTERM)"
     : > "$OUT"
     : > "$ERR"
     "$CL" -l 50 -- /bin/sh -c 'trap "" TERM; sleep 30' >"$OUT" 2>"$ERR" &
