@@ -222,7 +222,7 @@ int is_child_of_via(process_get_parent_fn get_parent,
         }
         next_ppid = get_parent(context, child_pid);
         /* Retry once: a transient lookup failure is not a broken chain. */
-        if (next_ppid < 0) {
+        if (next_ppid <= 0) {
             next_ppid = get_parent(context, child_pid);
         }
         /* A non-positive or self parent ends the walk. */

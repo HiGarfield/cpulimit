@@ -22236,6 +22236,48 @@ static void test_close_iterator_does_not_print_directly(void) {
 }
 #endif /* __linux__ */
 
+static pid_t parent_probe_values[2];
+static int parent_probe_calls;
+
+/**
+ * @brief Scripted parent lookup for is_child_of_via() retry testing
+ */
+static pid_t parent_probe_lookup(void *context, pid_t pid) {
+    pid_t value;
+
+    (void)context;
+    (void)pid;
+    if (parent_probe_calls >= 2) {
+        return (pid_t)0;
+    }
+    value = parent_probe_values[parent_probe_calls];
+    parent_probe_calls++;
+    return value;
+}
+
+/**
+ * @brief A zero parent lookup is a retryable transient failure
+ *
+ * @note process_get_parent_fn documents <= 0 as failure and is_child_of()
+ *       promises to retry one transient failure. A first zero result used to
+ *       end the walk immediately, even when the next call named the parent.
+ */
+static void test_is_child_of_via_retries_zero(void) {
+    parent_probe_calls = 0;
+    parent_probe_values[0] = (pid_t)0;
+    parent_probe_values[1] = (pid_t)200;
+    assert(is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200) ==
+           1);
+    assert(parent_probe_calls == 2);
+
+    parent_probe_calls = 0;
+    parent_probe_values[0] = (pid_t)0;
+    parent_probe_values[1] = (pid_t)0;
+    assert(is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200) ==
+           0);
+    assert(parent_probe_calls == 2);
+}
+
 /**
  * @brief Run the PROCESS_ITERATOR MODULE TESTS tests
  *
@@ -22267,6 +22309,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);
     RUN_TEST(test_process_iterator_getppid_of_edges);
+    RUN_TEST(test_is_child_of_via_retries_zero);
     RUN_TEST(test_process_iterator_init_all_with_children);
     RUN_TEST(test_process_iterator_exhaust_single);
     RUN_TEST(test_process_iterator_with_children);
