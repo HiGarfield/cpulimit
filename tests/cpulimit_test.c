@@ -4166,6 +4166,7 @@ static void test_cli_missing_limit(void) {
     char arg_exe[] = "foo";
     char *test_argv[4];
     char capture[256];
+    const char *found_message;
     int err_pipe[2], status, exited, exit_code, assert_rc;
     pid_t child, waited;
     size_t total = 0;
@@ -4217,8 +4218,9 @@ static void test_cli_missing_limit(void) {
     exit_code = WEXITSTATUS(status);
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(strstr(capture, "Error: CPU limit (-l/--limit) is required") !=
-           NULL);
+    found_message =
+        strstr(capture, "Error: CPU limit (-l/--limit) is required");
+    assert(found_message != NULL);
 }
 
 /**
@@ -4437,6 +4439,7 @@ static void test_cli_empty_exe(void) {
     char arg_empty[] = "";
     char *test_argv[6];
     char capture[256];
+    const char *found_message;
     int err_pipe[2], status, exited, exit_code, assert_rc;
     pid_t child, waited;
     size_t total = 0;
@@ -4490,7 +4493,8 @@ static void test_cli_empty_exe(void) {
     exit_code = WEXITSTATUS(status);
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(strstr(capture, "Error: invalid match name ''") != NULL);
+    found_message = strstr(capture, "Error: invalid match name ''");
+    assert(found_message != NULL);
 }
 
 /**
@@ -6423,7 +6427,7 @@ static void test_reap_by_name_spares_unrelated_process(void) {
     char count[] = "2";
     int pid_pipe[2], assert_rc, found;
     pid_t intermediate, sentinel, waited;
-    int status;
+    int status, running;
     const struct timespec settle = {0, 100000000L};
 
     mpb_path = (char *)malloc(PATH_MAX);
@@ -6439,9 +6443,11 @@ static void test_reap_by_name_spares_unrelated_process(void) {
     assert(intermediate >= 0);
     if (intermediate == 0) {
         ssize_t written;
+        pid_t session_id;
 
         close(pid_pipe[0]);
-        assert(setsid() > 0);
+        session_id = setsid();
+        assert(session_id > 0);
         sentinel = fork();
         assert(sentinel >= 0);
         if (sentinel == 0) {
@@ -6468,11 +6474,13 @@ static void test_reap_by_name_spares_unrelated_process(void) {
     waited = waitpid(intermediate, &status, 0);
     assert(waited == intermediate);
     sleep_timespec(&settle);
-    assert(process_is_running(sentinel));
+    running = process_is_running(sentinel);
+    assert(running);
 
     reap_descendants_by_name("multi_process_busy");
     sleep_timespec(&settle);
-    assert(process_is_running(sentinel));
+    running = process_is_running(sentinel);
+    assert(running);
     (void)kill(-sentinel, SIGKILL);
     (void)kill(sentinel, SIGKILL);
     sleep_timespec(&settle);
@@ -22386,18 +22394,22 @@ static pid_t parent_probe_lookup(void *context, pid_t pid) {
  *       end the walk immediately, even when the next call named the parent.
  */
 static void test_is_child_of_via_retries_zero(void) {
+    int child_of;
+
     parent_probe_calls = 0;
     parent_probe_values[0] = (pid_t)0;
     parent_probe_values[1] = (pid_t)200;
-    assert(is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200) ==
-           1);
+    child_of =
+        is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200);
+    assert(child_of == 1);
     assert(parent_probe_calls == 2);
 
     parent_probe_calls = 0;
     parent_probe_values[0] = (pid_t)0;
     parent_probe_values[1] = (pid_t)0;
-    assert(is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200) ==
-           0);
+    child_of =
+        is_child_of_via(parent_probe_lookup, NULL, (pid_t)100, (pid_t)200);
+    assert(child_of == 0);
     assert(parent_probe_calls == 2);
 }
 
@@ -22829,10 +22841,11 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
     assert(driver >= 0);
     if (driver == 0) {
         ssize_t written;
-        pid_t helper;
+        pid_t session_id, helper;
 
         close(pid_pipe[0]);
-        assert(setsid() > 0);
+        session_id = setsid();
+        assert(session_id > 0);
         sentinel = fork();
         assert(sentinel >= 0);
         if (sentinel == 0) {
