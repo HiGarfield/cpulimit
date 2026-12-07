@@ -161,7 +161,7 @@ if(CPULIMIT_BUILD_TESTS)
             COMMENT "Running dynamic analysis with valgrind..."
             VERBATIM
         )
-        add_dependencies(valgrind cpulimit_test)
+        add_dependencies(valgrind cpulimit_test busy multi_process_busy)
     else()
         add_custom_target(valgrind
             COMMAND
