@@ -199,7 +199,8 @@ static int candidate_is_topmost(const pid_t *candidates, size_t count,
     while (current > 1 && depth < IS_CHILD_MAX_DEPTH) {
         pid_t parent = getppid_of(current);
         size_t i;
-        /* Retry a transient getppid_of() failure, as is_child_of_via() does. */
+        /* Retry a transient negative getppid_of() result; zero ends the walk.
+         */
         if (parent < 0) {
             parent = getppid_of(current);
         }
