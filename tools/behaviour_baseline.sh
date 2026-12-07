@@ -663,7 +663,7 @@ sc_21_hook_select_controllable() {
     _cpid=$!
     sleep 3
     kill -TERM "$_cpid" 2>/dev/null
-    wait "$_cpid" 2>/dev/null
+    wait_for_pid_bounded "$_cpid"
     EC=$?
     sample_stopped_count
     EXTRA=$(selected_target_field "$_small" "$_large")
