@@ -5070,24 +5070,26 @@ static void test_process_table_init_destroy(void) {
  */
 static void test_process_table_init_reports_alloc_failure(void) {
     struct process_table table;
-    int ret;
+    int ret, overflow_ret, size_max_ret, null_ret;
 
     /* Every rejected size announces itself on stderr. */
     test_mute_output();
     /* The largest size that still overflows the bucket array (R2). */
-    ret = init_process_table(&table, (size_t)-1 / sizeof(struct list *) + 1);
-    assert(ret == -1);
+    overflow_ret =
+        init_process_table(&table, (size_t)-1 / sizeof(struct list *) + 1);
     /* A failed table has no buckets and must be destroyable safely. */
     destroy_process_table(&table);
 
     /* SIZE_MAX also overflows and is rejected the same way. */
-    ret = init_process_table(&table, (size_t)-1);
-    assert(ret == -1);
+    size_max_ret = init_process_table(&table, (size_t)-1);
     destroy_process_table(&table);
 
-    ret = init_process_table(NULL, 16);
-    assert(ret == -1);
+    null_ret = init_process_table(NULL, 16);
     test_unmute_output();
+
+    assert(overflow_ret == -1);
+    assert(size_max_ret == -1);
+    assert(null_ret == -1);
 
     /* A sane size still succeeds. */
     ret = init_process_table(&table, 16);
