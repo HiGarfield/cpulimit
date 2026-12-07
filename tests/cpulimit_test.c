@@ -9769,6 +9769,7 @@ static void test_limiter_command_mode_shebang_carriage_return(void) {
     char *dir, *interp_path, *shebang;
     char name[] = "pathcr_cpulimit_xyz";
     struct cpulimit_cfg cfg;
+    struct fork_owned_heap owned;
     char *args[2];
     int len, ret, exit_code;
 
@@ -9778,6 +9779,12 @@ static void test_limiter_command_mode_shebang_carriage_return(void) {
     assert(dir != NULL);
     assert(interp_path != NULL);
     assert(shebang != NULL);
+    owned.blocks = (void **)malloc(3 * sizeof(*owned.blocks));
+    assert(owned.blocks != NULL);
+    owned.count = 3;
+    owned.blocks[0] = dir;
+    owned.blocks[1] = interp_path;
+    owned.blocks[2] = shebang;
 
     make_test_dir(dir, DIR_SIZE, "sh_cr");
     len = snprintf(interp_path, INTERP_SIZE, "%s/sh\r", dir);
@@ -9797,7 +9804,7 @@ static void test_limiter_command_mode_shebang_carriage_return(void) {
     cfg.cpu_limit = 0.5;
     cfg.lazy_mode = 1;
 
-    exit_code = run_command_mode_with_path(&cfg, dir, NULL, NULL);
+    exit_code = run_command_mode_with_path(&cfg, dir, NULL, &owned);
     assert(exit_code == 17);
 
     remove_test_script(dir, name);
@@ -9808,6 +9815,7 @@ static void test_limiter_command_mode_shebang_carriage_return(void) {
     free(shebang);
     free(interp_path);
     free(dir);
+    free((void *)owned.blocks);
 }
 #endif
 
