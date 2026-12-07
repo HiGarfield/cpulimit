@@ -6262,6 +6262,154 @@ static void reap_descendants_by_name(const char *comm) {
 }
 #endif /* __linux__ */
 
+/**
+ * @brief Drop the last component of a path prefix without touching the
+ * filesystem
+ *
+ * @param path Path prefix
+ * @param len Length of the prefix in bytes
+ * @return Length of the parent prefix, always less than or equal to len
+ */
+static size_t mpb_parent_len(const char *path, size_t len) {
+    while (len > 0 && path[len - 1] == '/') {
+        len--;
+    }
+    while (len > 0 && path[len - 1] != '/') {
+        len--;
+    }
+    while (len > 1 && path[len - 1] == '/') {
+        len--;
+    }
+    return len;
+}
+
+/**
+ * @brief Build one helper candidate and check whether it is executable
+ *
+ * @param path Caller-owned output buffer
+ * @param size Size of path in bytes
+ * @param dir Directory prefix to copy
+ * @param dir_len Length of dir in bytes
+ * @param tail Remaining path components including the helper name
+ * @return 1 when the candidate exists and is executable, 0 otherwise
+ */
+static int try_mpb_candidate(char *path, size_t size, const char *dir,
+                             size_t dir_len, const char *tail) {
+    size_t tail_len;
+
+    tail_len = strlen(tail);
+    if (size <= tail_len || dir_len > size - tail_len - 1) {
+        return 0;
+    }
+    memcpy(path, dir, dir_len);
+    memcpy(path + dir_len, tail, tail_len + 1);
+    return access(path, X_OK) == 0;
+}
+
+/**
+ * @brief Locate multi_process_busy in every supported build layout
+ *
+ * @param path Caller-owned buffer of at least PATH_MAX bytes
+ * @param size Size of path in bytes
+ * @param exe_path argv[0] of the test binary
+ * @return 1 when an executable helper was found, 0 otherwise
+ *
+ * @note ctest and "make test" start the binary next to the helper. CI copies
+ *       only the binary into tests/<random>/ and runs it from the repository
+ *       root, so the helper lives two directories up in build/tests/. The
+ *       parent walk is lexical: the random directory may not be creatable by
+ *       the test itself.
+ */
+static int find_multi_process_busy(char *path, size_t size,
+                                   const char *exe_path) {
+    const char *slash;
+
+    if (path == NULL || size == 0) {
+        return 0;
+    }
+    path[0] = '\0';
+    slash = exe_path != NULL ? strrchr(exe_path, '/') : NULL;
+    if (slash != NULL) {
+        size_t dir_len, parent_len, root_len;
+
+        dir_len = (size_t)(slash - exe_path);
+        if (try_mpb_candidate(path, size, exe_path, dir_len,
+                              "/multi_process_busy")) {
+            return 1;
+        }
+        parent_len = mpb_parent_len(exe_path, dir_len);
+        if (parent_len == 0) {
+            if (try_mpb_candidate(path, size, "", 0, "multi_process_busy")) {
+                return 1;
+            }
+        } else if (try_mpb_candidate(path, size, exe_path, parent_len,
+                                     "/multi_process_busy")) {
+            return 1;
+        }
+        root_len = mpb_parent_len(exe_path, parent_len);
+        if (root_len == 0) {
+            if (try_mpb_candidate(path, size, "", 0,
+                                  "build/tests/multi_process_busy")) {
+                return 1;
+            }
+        } else if (try_mpb_candidate(path, size, exe_path, root_len,
+                                     "/build/tests/multi_process_busy")) {
+            return 1;
+        }
+    }
+    if (try_mpb_candidate(path, size, "", 0, "tests/multi_process_busy")) {
+        return 1;
+    }
+    if (try_mpb_candidate(path, size, "", 0,
+                          "build/tests/multi_process_busy")) {
+        return 1;
+    }
+    return 0;
+}
+
+/**
+ * @brief Helper lookup must survive CI's copied-binary layout
+ *
+ * @note Regression test for the ancestor-preference suite aborting when the
+ *       test binary is copied into tests/<random>/ and run from the repository
+ *       root: the helper is then in build/tests/, not beside the binary.
+ */
+static void test_multi_process_busy_path_in_copied_binary_layout(void) {
+    char *fake_argv0, *mpb_path;
+    const char *marker, *separator;
+    size_t dir_len;
+    int written, found;
+
+    fake_argv0 = (char *)malloc(PATH_MAX);
+    assert(fake_argv0 != NULL);
+    mpb_path = (char *)malloc(PATH_MAX);
+    assert(mpb_path != NULL);
+    found = find_multi_process_busy(mpb_path, PATH_MAX, argv0);
+    assert(found == 1);
+    marker = strstr(mpb_path, "/build/tests/");
+    if (marker == NULL) {
+        marker = strstr(mpb_path, "build/tests/");
+    }
+    if (marker == NULL) {
+        marker = strstr(mpb_path, "/tests/");
+    }
+    if (marker == NULL) {
+        marker = strstr(mpb_path, "tests/");
+    }
+    assert(marker != NULL);
+    dir_len = (size_t)(marker - mpb_path);
+    separator = dir_len == 0 ? "" : "/";
+    written = snprintf(fake_argv0, PATH_MAX,
+                       "%.*s%stests/cpulimit-layout-%ld/cpulimit_test",
+                       (int)dir_len, mpb_path, separator, (long)getpid());
+    assert(written >= 0);
+    assert((size_t)written < PATH_MAX);
+    found = find_multi_process_busy(mpb_path, PATH_MAX, fake_argv0);
+    assert(found == 1);
+    free(mpb_path);
+    free(fake_argv0);
+}
+
 #if defined(__linux__)
 /**
  * @brief Name-based cleanup must leave unrelated same-named processes alive
@@ -6273,27 +6421,15 @@ static void reap_descendants_by_name(const char *comm) {
 static void test_reap_by_name_spares_unrelated_process(void) {
     char *mpb_path;
     char count[] = "2";
-    const char *slash;
-    int pid_pipe[2], assert_rc;
+    int pid_pipe[2], assert_rc, found;
     pid_t intermediate, sentinel, waited;
     int status;
     const struct timespec settle = {0, 100000000L};
 
     mpb_path = (char *)malloc(PATH_MAX);
     assert(mpb_path != NULL);
-    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
-    if (slash != NULL) {
-        size_t dir_len;
-
-        dir_len = (size_t)(slash - argv0);
-        assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
-        memcpy(mpb_path, argv0, dir_len);
-        memcpy(mpb_path + dir_len, "/multi_process_busy",
-               sizeof("/multi_process_busy"));
-    } else {
-        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
-    }
-    assert(access(mpb_path, X_OK) == 0);
+    found = find_multi_process_busy(mpb_path, PATH_MAX, argv0);
+    assert(found == 1);
 
     assert_rc = pipe(pid_pipe);
     assert(assert_rc == 0);
@@ -6350,11 +6486,9 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
     pid_t child_pid;
     pid_t found_pid;
     unsigned int i;
-    int child_status;
+    int child_status, found;
     pid_t assert_pid;
     const struct timespec poll_wait = {0, 100000000L}; /* 100 ms */
-    const char *slash;
-    size_t dir_len;
 
     /* Locate the multi_process_busy helper built alongside the tests.
        PATH_MAX-sized stack buffers exceed the frame-size budget; use heap. */
@@ -6362,21 +6496,9 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
     if (mpb_path == NULL) {
         return;
     }
-    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
-    if (slash != NULL) {
-        dir_len = (size_t)(slash - argv0);
-        if (dir_len > PATH_MAX - sizeof("/multi_process_busy")) {
-            free(mpb_path);
-            return;
-        }
-        memcpy(mpb_path, argv0, dir_len);
-        memcpy(mpb_path + dir_len, "/multi_process_busy",
-               sizeof("/multi_process_busy"));
-    } else {
-        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
-    }
     /* A missing helper is a build layout failure, not a silent skip. */
-    assert(access(mpb_path, X_OK) == 0);
+    found = find_multi_process_busy(mpb_path, PATH_MAX, argv0);
+    assert(found == 1);
 
 #if defined(__linux__)
     /*
@@ -22690,26 +22812,14 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
     char *mpb_path;
     char count[] = "3";
     char fail_marker[] = "--cpulimit-test-fail-fork-after=2";
-    const char *slash;
     int pid_pipe[2];
     pid_t driver, sentinel, waited;
-    int status, exited, exit_code, assert_rc, ok;
+    int status, exited, exit_code, assert_rc, ok, found;
 
     mpb_path = (char *)malloc(PATH_MAX);
     assert(mpb_path != NULL);
-    slash = argv0 != NULL ? strrchr(argv0, '/') : NULL;
-    if (slash != NULL) {
-        size_t dir_len;
-
-        dir_len = (size_t)(slash - argv0);
-        assert(dir_len <= PATH_MAX - sizeof("/multi_process_busy"));
-        memcpy(mpb_path, argv0, dir_len);
-        memcpy(mpb_path + dir_len, "/multi_process_busy",
-               sizeof("/multi_process_busy"));
-    } else {
-        (void)snprintf(mpb_path, PATH_MAX, "%s", "tests/multi_process_busy");
-    }
-    assert(access(mpb_path, X_OK) == 0);
+    found = find_multi_process_busy(mpb_path, PATH_MAX, argv0);
+    assert(found == 1);
 
     assert_rc = pipe(pid_pipe);
     assert(assert_rc == 0);
@@ -22802,6 +22912,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_name_self);
     RUN_TEST(test_process_finder_find_by_name_symlink);
     RUN_TEST(test_process_finder_find_by_name_alias);
+    RUN_TEST(test_multi_process_busy_path_in_copied_binary_layout);
     RUN_TEST(test_process_finder_find_by_name_ancestor_pref);
     RUN_TEST(test_multi_process_busy_fork_failure_is_scoped);
 #if defined(__linux__)
