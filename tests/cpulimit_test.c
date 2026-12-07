@@ -6458,10 +6458,14 @@ static void test_reap_by_name_spares_unrelated_process(void) {
             child_argv[1] = count;
             child_argv[2] = NULL;
             execv(mpb_path, child_argv);
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         written = write(pid_pipe[1], &sentinel, sizeof(sentinel));
         close(pid_pipe[1]);
+        free(mpb_path);
+        mpb_path = NULL;
         _exit(written == (ssize_t)sizeof(sentinel) ? EXIT_SUCCESS
                                                    : EXIT_FAILURE);
     }
@@ -22850,11 +22854,15 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
         assert(sentinel >= 0);
         if (sentinel == 0) {
             execlp("sleep", "sleep", "30", (char *)NULL);
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         written = write(pid_pipe[1], &sentinel, sizeof(sentinel));
         close(pid_pipe[1]);
         if (written != (ssize_t)sizeof(sentinel)) {
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
 
@@ -22868,20 +22876,30 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
             child_argv[2] = fail_marker;
             child_argv[3] = NULL;
             execv(mpb_path, child_argv);
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         waited = waitpid(helper, &status, 0);
         if (waited != helper) {
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         if (!WIFEXITED(status) || WEXITSTATUS(status) != EXIT_FAILURE) {
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         if (kill(sentinel, 0) != 0) {
+            free(mpb_path);
+            mpb_path = NULL;
             _exit(EXIT_FAILURE);
         }
         (void)kill(sentinel, SIGKILL);
         (void)waitpid(sentinel, &status, 0);
+        free(mpb_path);
+        mpb_path = NULL;
         _exit(EXIT_SUCCESS);
     }
     close(pid_pipe[1]);
