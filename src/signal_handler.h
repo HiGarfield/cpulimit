@@ -34,7 +34,8 @@ extern "C" {
  * @brief Install the unified termination-signal handler.
  *
  * Blocks all signals, clears the latch state, installs SA_RESTART handlers
- * for SIGINT, SIGQUIT, SIGTERM, SIGHUP and SIGPIPE, then restores the mask.
+ * for SIGINT, SIGQUIT, SIGTERM, SIGHUP and SIGPIPE, restores SIGCHLD to
+ * SIG_DFL so command children stay waitable, then restores the mask.
  *
  * @note Exits with an error when the mask or a registration fails.
  */
