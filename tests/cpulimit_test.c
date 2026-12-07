@@ -9654,9 +9654,9 @@ static void test_limiter_command_mode_skips_non_regular_path_entry(void) {
 
     char *dir_a, *dir_b, *dir_c, *path_value, *entry;
     struct fork_owned_heap owned;
-    char *name;
+    char name[] = "pathdir_cpulimit_xyz";
     struct cpulimit_cfg cfg;
-    char **args;
+    char *args[2];
     int len, exit_code, rc, loop_exit_code;
 
     dir_a = (char *)malloc(DIR_SIZE);
@@ -9664,16 +9664,11 @@ static void test_limiter_command_mode_skips_non_regular_path_entry(void) {
     dir_c = (char *)malloc(DIR_SIZE);
     path_value = (char *)malloc(PATH_SIZE);
     entry = (char *)malloc(ENTRY_SIZE);
-    name = (char *)malloc(sizeof("pathdir_cpulimit_xyz"));
-    args = (char **)malloc(2 * sizeof(*args));
     assert(dir_a != NULL);
     assert(dir_b != NULL);
     assert(dir_c != NULL);
     assert(path_value != NULL);
     assert(entry != NULL);
-    assert(name != NULL);
-    assert(args != NULL);
-    strcpy(name, "pathdir_cpulimit_xyz");
 
     owned.blocks = (void **)malloc(5 * sizeof(*owned.blocks));
     assert(owned.blocks != NULL);
@@ -9743,8 +9738,6 @@ static void test_limiter_command_mode_skips_non_regular_path_entry(void) {
     assert(rc == 0);
     rc = rmdir(dir_c);
     assert(rc == 0);
-    free((void *)args);
-    free(name);
     free(entry);
     free(path_value);
     free(dir_c);
