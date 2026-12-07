@@ -4178,8 +4178,8 @@ static void test_cli_missing_limit(void) {
 /**
  * @brief Test parse_arguments with various invalid limit values
  *
- * @note zero, negative, non-numeric, NaN, and above-max all cause
- *       EXIT_FAILURE
+ * @note zero, negative, non-numeric, NaN, hex floats, and above-max all
+ *       cause EXIT_FAILURE
  */
 static void test_cli_invalid_limits(void) {
     char arg0[] = "cpulimit";
@@ -4190,6 +4190,8 @@ static void test_cli_invalid_limits(void) {
     char arg_neg[] = "-5";
     char arg_abc[] = "abc";
     char arg_nan[] = "nan";
+    char arg_hex[] = "0x10";
+    char arg_hex_float[] = "0X1p4";
     char arg_huge[] = "99999";
     char *test_argv[6];
     int parse_ret;
@@ -4214,6 +4216,14 @@ static void test_cli_invalid_limits(void) {
     assert(parse_ret == EXIT_FAILURE);
 
     test_argv[2] = arg_nan;
+    parse_ret = run_parse_in_child(5, test_argv);
+    assert(parse_ret == EXIT_FAILURE);
+
+    test_argv[2] = arg_hex;
+    parse_ret = run_parse_in_child(5, test_argv);
+    assert(parse_ret == EXIT_FAILURE);
+
+    test_argv[2] = arg_hex_float;
     parse_ret = run_parse_in_child(5, test_argv);
     assert(parse_ret == EXIT_FAILURE);
 

@@ -134,8 +134,10 @@ static int parse_pid_option(const char *pid_str, struct cpulimit_cfg *cfg) {
 static int parse_limit_option(const char *limit_str, struct cpulimit_cfg *cfg,
                               int ncpu) {
     char *endptr;
+    const char *walk;
     double percent_limit, ratio_limit;
     double max_limit;
+    int non_decimal;
     /* Reject leading whitespace: strtod() would otherwise skip it. */
     if (limit_str == NULL || isspace((unsigned char)limit_str[0])) {
         fprintf(stderr, "Error: invalid limit value: %s\n\n",
@@ -143,11 +145,18 @@ static int parse_limit_option(const char *limit_str, struct cpulimit_cfg *cfg,
         print_usage(stderr, cfg);
         return EXIT_FAILURE;
     }
+    /* strtod() accepts C99 hex floats; the documented syntax is decimal. */
+    non_decimal = 0;
+    for (walk = limit_str; *walk != '\0'; walk++) {
+        if (*walk == 'x' || *walk == 'X' || *walk == 'p' || *walk == 'P') {
+            non_decimal = 1;
+        }
+    }
     /* Ignore ERANGE: strtod() also sets it for valid subnormal values. */
     percent_limit = strtod(limit_str, &endptr);
     max_limit = (double)ncpu * 100.0;
     ratio_limit = percent_limit / 100.0;
-    if (endptr == limit_str || *endptr != '\0' ||
+    if (non_decimal || endptr == limit_str || *endptr != '\0' ||
         !(percent_limit > 0 && percent_limit <= max_limit) ||
         !(ratio_limit > 0.0)) {
         fprintf(stderr, "Error: invalid limit value: %s\n\n", limit_str);
