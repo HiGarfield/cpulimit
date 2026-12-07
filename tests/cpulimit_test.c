@@ -22602,7 +22602,7 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
  */
 static void test_process_has_other_name_tristate(void) {
     struct seam_proc *frame;
-    int same, other, scan_fail, init_fail, close_fail;
+    int same, other, scan_fail, init_fail, close_fail, vanished;
 
     frame = (struct seam_proc *)malloc(sizeof(*frame));
     assert(frame != NULL);
@@ -22664,6 +22664,16 @@ static void test_process_has_other_name_tristate(void) {
     seam_active = 0;
     seam_reset();
     assert(close_fail == -1);
+
+    /* An exhausted scan means the PID vanished: the answer is unknown. */
+    seam_reset();
+    seam_active = 1;
+    test_mute_output();
+    vanished = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(vanished == -1);
 
     free(frame);
 }

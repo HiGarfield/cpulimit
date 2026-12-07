@@ -478,6 +478,10 @@ int process_has_other_name(pid_t pid, const char *process_name) {
             "Failed to read process name for verification");
         return -1;
     }
+    /* No matching entry means the PID vanished: the name is unverified. */
+    if (scan_rc != 0) {
+        return -1;
+    }
     if (close_rc != 0) {
         return other_name ? 1 : -1;
     }
