@@ -81,16 +81,33 @@ SELF_TEST_22=0
 SELF_TEST_STOPPED=0
 SELF_TEST_QUOTE=0
 WAIT_TICKS=40
-if [ "${1:-}" = "--check" ]; then
-    MODE=check
-elif [ "${1:-}" = "--self-test-quote" ]; then
-    SELF_TEST_QUOTE=1
-elif [ "${1:-}" = "--self-test-wait" ]; then
-    SELF_TEST_22=1
-    WAIT_TICKS=2
-elif [ "${1:-}" = "--self-test-stopped-count" ]; then
-    SELF_TEST_STOPPED=1
+# An unrecognized argument must not fall through to record mode: that would
+# silently overwrite the reference baseline with the current build.
+if [ "$#" -gt 1 ]; then
+    echo "baseline: too many arguments" >&2
+    exit 2
 fi
+case "${1:-}" in
+    "")
+        ;;
+    --check)
+        MODE=check
+        ;;
+    --self-test-quote)
+        SELF_TEST_QUOTE=1
+        ;;
+    --self-test-wait)
+        SELF_TEST_22=1
+        WAIT_TICKS=2
+        ;;
+    --self-test-stopped-count)
+        SELF_TEST_STOPPED=1
+        ;;
+    *)
+        echo "baseline: unknown argument '$1'; expected --check or a self-test" >&2
+        exit 2
+        ;;
+esac
 
 if [ ! -x "$CL" ]; then
     echo "baseline: $CL not built; run cmake --build $BUILDDIR --target all" >&2
