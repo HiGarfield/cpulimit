@@ -95,8 +95,12 @@ static kvm_t *open_kvm(void) {
 static int classify_kvm_read_error(kvm_t *kvm_descriptor) {
     int saved_errno = errno;
     const char *message = kvm_geterr(kvm_descriptor);
-    if (message != NULL && message[0] != '\0' && saved_errno == 0) {
+    if (saved_errno != 0) {
+        errno = saved_errno;
+    } else if (message != NULL && message[0] != '\0') {
         errno = EIO;
+    } else {
+        errno = 0;
     }
     return classify_process_read_error();
 }
