@@ -23071,10 +23071,21 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
         int mode_result;
 
         (void)signal(SIGCHLD, SIG_IGN);
+        /*
+         * The command exits immediately, so a real process-table scan can
+         * fail transiently on FreeBSD and hide the SIGCHLD result behind a
+         * scan failure. Keep waitpid() real but make the limiting step
+         * deterministic: a broken SIGCHLD reset still loses the exit status
+         * and fails this test.
+         */
+        seam_reset();
+        seam_hook_limit_process = 1;
+        seam_limit_process_status = LIMIT_PROCESS_OK;
         configure_signal_handler();
         test_mute_output();
         mode_result = run_command_mode(&cfg);
         test_unmute_output();
+        seam_reset();
         _exit(mode_result == EXIT_SUCCESS ? EXIT_SUCCESS : 42);
     }
 
