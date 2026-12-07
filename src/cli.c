@@ -383,7 +383,7 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
             }
             exe_option_seen = 1;
             if (optarg == NULL || *optarg == '\0') {
-                fprintf(stderr, "Error: invalid executable name\n\n");
+                fprintf(stderr, "Error: invalid match name '%s'\n\n", optarg);
                 print_usage(stderr, cfg);
                 return EXIT_FAILURE;
             }
