@@ -6380,8 +6380,9 @@ static int find_multi_process_busy(char *path, size_t size,
  */
 static void test_multi_process_busy_path_in_copied_binary_layout(void) {
     char *fake_argv0, *mpb_path;
-    const char *marker, *separator;
-    size_t dir_len;
+    char tail[80];
+    const char *marker;
+    size_t dir_len, prefix_len, tail_len;
     int written, found;
 
     fake_argv0 = (char *)malloc(PATH_MAX);
@@ -6402,12 +6403,20 @@ static void test_multi_process_busy_path_in_copied_binary_layout(void) {
     }
     assert(marker != NULL);
     dir_len = (size_t)(marker - mpb_path);
-    separator = dir_len == 0 ? "" : "/";
-    written = snprintf(fake_argv0, PATH_MAX,
-                       "%.*s%stests/cpulimit-layout-%ld/cpulimit_test",
-                       (int)dir_len, mpb_path, separator, (long)getpid());
+    prefix_len = dir_len + (dir_len == 0 ? 0 : 1);
+    assert(prefix_len < PATH_MAX);
+    memcpy(fake_argv0, mpb_path, dir_len);
+    if (dir_len != 0) {
+        fake_argv0[dir_len] = '/';
+    }
+    written =
+        snprintf(tail, sizeof(tail), "tests/cpulimit-layout-%ld/cpulimit_test",
+                 (long)getpid());
     assert(written >= 0);
-    assert((size_t)written < PATH_MAX);
+    assert((size_t)written < sizeof(tail));
+    tail_len = (size_t)written;
+    assert(prefix_len + tail_len < PATH_MAX);
+    memcpy(fake_argv0 + prefix_len, tail, tail_len + 1);
     found = find_multi_process_busy(mpb_path, PATH_MAX, fake_argv0);
     assert(found == 1);
     free(mpb_path);
