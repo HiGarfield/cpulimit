@@ -4158,21 +4158,68 @@ static void test_cli_help(void) {
 /**
  * @brief Test parse_arguments when -l/--limit is not supplied
  *
- * @note The limit option is required; absence must cause EXIT_FAILURE
+ * @note The limit option is required. The rejection must use the same
+ *       "Error: " prefix as every other CLI diagnostic.
  */
 static void test_cli_missing_limit(void) {
     char arg0[] = "cpulimit";
     char arg_e[] = "-e";
     char arg_exe[] = "foo";
     char *test_argv[4];
-    int parse_ret;
+    char capture[256];
+    int err_pipe[2], status, exited, exit_code, assert_rc;
+    pid_t child, waited;
+    size_t total = 0;
 
     test_argv[0] = arg0;
     test_argv[1] = arg_e;
     test_argv[2] = arg_exe;
     test_argv[3] = NULL;
-    parse_ret = run_parse_in_child(3, test_argv);
-    assert(parse_ret == EXIT_FAILURE);
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct cpulimit_cfg cfg;
+        int dup_result, parse_ret;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = arg0;
+        parse_ret = parse_arguments(3, test_argv, &cfg);
+        close(STDERR_FILENO);
+        _exit(parse_ret == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+    while (total < sizeof(capture) - 1) {
+        ssize_t n_read =
+            read(err_pipe[0], capture + total, sizeof(capture) - 1 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(strstr(capture, "Error: CPU limit (-l/--limit) is required") !=
+           NULL);
 }
 
 /**

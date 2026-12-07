@@ -476,7 +476,7 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
     }
 
     if (cfg->cpu_limit < 0) {
-        fprintf(stderr, "CPU limit (-l/--limit) is required\n\n");
+        fprintf(stderr, "Error: CPU limit (-l/--limit) is required\n\n");
         print_usage(stderr, cfg);
         return EXIT_FAILURE;
     }
