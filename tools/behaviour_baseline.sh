@@ -518,6 +518,7 @@ sc_16_sigkill_escalation() {
         wait "$_cpid"
         EC=$?
     fi
+    sample_stopped_count
     reap_artifacts
 }
 
