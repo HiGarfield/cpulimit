@@ -145,21 +145,24 @@ GEN="$SCRATCH/generated"
 mkdir -p "$GEN"
 
 # GNU timeout is absent on BSD systems. Use it when available; otherwise
-# install a small portable wrapper that preserves timeout's 124 status.
-if command -v timeout >/dev/null 2>&1; then
-    TIMEOUT_BIN=$(command -v timeout)
-elif command -v gtimeout >/dev/null 2>&1; then
-    TIMEOUT_BIN=$(command -v gtimeout)
-else
-    TIMEOUT_BIN="$SCRATCH/cpulimit_timeout"
-    cat > "$TIMEOUT_BIN" <<'TIMEOUT_EOF'
+# install a small portable wrapper that preserves the child's real status and
+# reports 124 only when its own watchdog fired.
+write_timeout_wrapper() {
+    cat > "$1" <<'TIMEOUT_EOF'
 #!/bin/sh
 _seconds=$1
 shift
+_flag=${CPULIMIT_TIMEOUT_FLAG:-}
+if [ -n "$_flag" ]; then
+    rm -f "$_flag"
+fi
 "$@" &
 _child=$!
 (
     sleep "$_seconds"
+    if [ -n "$_flag" ]; then
+        touch "$_flag"
+    fi
     kill -TERM "$_child" 2>/dev/null
     sleep 1
     kill -KILL "$_child" 2>/dev/null
@@ -169,12 +172,23 @@ wait "$_child"
 _rc=$?
 kill -KILL "$_watch" 2>/dev/null
 wait "$_watch" 2>/dev/null
-if [ "$_rc" -eq 143 ] || [ "$_rc" -eq 137 ]; then
+if [ -n "$_flag" ] && [ -f "$_flag" ]; then
+    rm -f "$_flag"
     exit 124
 fi
 exit "$_rc"
 TIMEOUT_EOF
-    chmod +x "$TIMEOUT_BIN"
+    chmod +x "$1"
+}
+
+export CPULIMIT_TIMEOUT_FLAG="$SCRATCH/timeout.flag"
+if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=$(command -v timeout)
+elif command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=$(command -v gtimeout)
+else
+    TIMEOUT_BIN="$SCRATCH/cpulimit_timeout"
+    write_timeout_wrapper "$TIMEOUT_BIN"
 fi
 
 # Results set by every scenario: EC (exit code), DESC (command line shown in
@@ -812,13 +826,21 @@ skip_scenario() {
 }
 
 if [ "$SELF_TEST_TIMEOUT" -eq 1 ]; then
-    "$TIMEOUT_BIN" 1 /bin/sh -c 'exit 7'
+    SELF_WRAPPER="$SCRATCH/self_timeout"
+    write_timeout_wrapper "$SELF_WRAPPER"
+    "$SELF_WRAPPER" 1 /bin/sh -c 'exit 7'
     SELF_RC=$?
     if [ "$SELF_RC" -ne 7 ]; then
         echo "self-test: expected exit 7, got $SELF_RC" >&2
         exit 1
     fi
-    "$TIMEOUT_BIN" 1 /bin/sh -c 'sleep 30'
+    "$SELF_WRAPPER" 1 /bin/sh -c 'exit 143'
+    SELF_RC=$?
+    if [ "$SELF_RC" -ne 143 ]; then
+        echo "self-test: expected exit 143, got $SELF_RC" >&2
+        exit 1
+    fi
+    "$SELF_WRAPPER" 1 /bin/sh -c 'sleep 30'
     SELF_RC=$?
     if [ "$SELF_RC" -ne 124 ]; then
         echo "self-test: expected timeout status 124, got $SELF_RC" >&2
