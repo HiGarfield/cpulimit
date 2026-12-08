@@ -6428,9 +6428,8 @@ static void test_multi_process_busy_path_in_copied_binary_layout(void) {
     if (dir_len != 0) {
         fake_argv0[dir_len] = '/';
     }
-    written =
-        snprintf(tail, sizeof(tail), "cpulimit-layout-%ld/cpulimit_test",
-                 (long)getpid());
+    written = snprintf(tail, sizeof(tail), "cpulimit-layout-%ld/cpulimit_test",
+                       (long)getpid());
     assert(written >= 0);
     assert((size_t)written < sizeof(tail));
     tail_len = (size_t)written;
