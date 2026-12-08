@@ -183,6 +183,14 @@ if(CPULIMIT_BUILD_TESTS)
             VERBATIM
         )
     endif()
+else()
+    add_custom_target(valgrind
+        COMMAND
+            ${CMAKE_COMMAND} -E echo
+            "valgrind skipped: tests are disabled"
+        COMMENT "Skipping dynamic analysis (no test binary)..."
+        VERBATIM
+    )
 endif()
 
 # --- 12. Uninstall Target ---
