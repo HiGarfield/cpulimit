@@ -244,13 +244,21 @@ Use the method matching the one you installed with.
 
 ### Run tests
 
-Run the tests from the project build directory.
+Run the CMake unit suite from the project build directory:
 
-- **Run unit tests:**
+```sh
+ctest --test-dir build --output-on-failure
+```
 
-  ```sh
-  ./tests/cpulimit_test
-  ```
+The legacy Make path starts the same suite from the repository root, so run it
+separately:
+
+```sh
+make test
+```
+
+`./tests/cpulimit_test` from the build directory is also valid, but it does not
+cover the repository-root scenarios exercised by `make test`.
 
 - **Test cpulimit with a single process:**
 
