@@ -58,7 +58,7 @@ if(CMAKE_CROSSCOMPILING)
 endif()
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _cpulimit_build_type)
 set(_cpulimit_static_flags
-    "${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type}}")
+    "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${_cpulimit_build_type}} ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type}}")
 if(_cpulimit_static_flags MATCHES "(^| )-static( |$)")
     set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
     set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
