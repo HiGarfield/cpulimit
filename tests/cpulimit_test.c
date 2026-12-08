@@ -23051,13 +23051,17 @@ static void test_limiter_unverified_name_is_not_limited(void) {
  */
 static void test_command_mode_with_inherited_sigchld_ignored(void) {
     struct cpulimit_cfg cfg;
-    char *command_args[2];
-    char true_path[] = "/usr/bin/true";
+    char *command_args[4];
+    char child_arg[] = EXIT_CHILD_ARG;
+    char code_arg[8];
     pid_t child, waited;
     int status, exited, exit_code;
 
-    command_args[0] = true_path;
-    command_args[1] = NULL;
+    snprintf(code_arg, sizeof(code_arg), "%d", EXIT_SUCCESS);
+    command_args[0] = argv0;
+    command_args[1] = child_arg;
+    command_args[2] = code_arg;
+    command_args[3] = NULL;
     memset(&cfg, 0, sizeof(cfg));
     cfg.program_name = "test";
     cfg.command_args = command_args;
