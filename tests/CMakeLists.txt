@@ -92,7 +92,7 @@ set(CPULIMIT_TEST_SEAM_UPDATE_DEFINERS
 
 # get_process_start_time() is defined in process_iterator_common.c, so that
 # file keeps the real implementation; every other translation unit that calls
-# it (run_pid_or_exe_mode, resume_stopped_pids, the find helpers) gets the seam.
+# it (limiter.c and process_set.c) gets the seam.
 # The seam reads start times from a dedicated queue, decoupled from the process
 # iterator seam, so the extra bookkeeping read V1 added in -e mode does not shift
 # the scan-frame accounting of unrelated iterator-driven tests.
