@@ -23500,6 +23500,73 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
 }
 
 /**
+ * @brief A closing SIGCONT needs a confirmed identity on both reads
+ *
+ * @note limit_process() already resumes tracked members with identity checks.
+ *       The extra resume in limiter.c must not fire when the pre-limit read
+ *       was unreadable, because the PID may have been recycled meanwhile.
+ */
+static void test_limiter_skips_resume_when_identity_unknown(void) {
+    struct cpulimit_cfg cfg;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    int ret, cont_unknown, cont_known;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = (pid_t)SEAM_TARGET_PID;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = 1000.0;
+    strcpy(frame[0].command, "busy");
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.target_pid = (pid_t)SEAM_TARGET_PID;
+    cfg.cpu_limit = 0.5;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    seam_hook_limit_process = 1;
+    seam_limit_status_script[0] = LIMIT_PROCESS_OK;
+    seam_limit_status_script_len = 1;
+    seam_start_time_idx = 0;
+    seam_start_time_count = 2;
+    seam_start_time_queue[0] = UNKNOWN_START_TIME;
+    seam_start_time_queue[1] = 2000.0;
+    ret = run_pid_or_exe_mode(&cfg);
+    assert(ret == EXIT_SUCCESS);
+    cont_unknown = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                      (pid_t)SEAM_TARGET_PID, SIGCONT);
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    seam_hook_limit_process = 1;
+    seam_limit_status_script[0] = LIMIT_PROCESS_OK;
+    seam_limit_status_script_len = 1;
+    seam_start_time_idx = 0;
+    seam_start_time_count = 2;
+    seam_start_time_queue[0] = 1000.0;
+    seam_start_time_queue[1] = 1000.0;
+    ret = run_pid_or_exe_mode(&cfg);
+    assert(ret == EXIT_SUCCESS);
+    cont_known = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                    (pid_t)SEAM_TARGET_PID, SIGCONT);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    free(frame);
+
+    assert(cont_unknown == 0);
+    assert(cont_known == 1);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -23565,6 +23632,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_race_signal_during_sync_pipe_read);
     RUN_TEST(test_exec_sync_quit_during_stalled_setup);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_resumes_target);
+    RUN_TEST(test_limiter_skips_resume_when_identity_unknown);
     RUN_TEST(test_child_wait_sigkill_escalation);
     RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
     RUN_TEST(test_child_wait_clock_failure_after_forward);

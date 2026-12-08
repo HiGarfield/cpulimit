@@ -254,7 +254,7 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                                     int *exit_status,
                                     unsigned int *scan_failures) {
     int limit_status;
-    int pid_reused = 0;
+    int identity_confirmed = 0;
     double target_start_time = UNKNOWN_START_TIME;
     double current_start;
 
@@ -270,16 +270,18 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         limit_process(found_pid, cfg->cpu_limit, cfg->include_children,
                       cfg->verbose, *scan_failures);
 
-    /* Resume unless the PID was recycled while limit_process() ran. */
-    /* An unreadable start time still sends SIGCONT to avoid stranding it. */
+    /* limit_process() resumes tracked members with identity checks. This
+     * fallback must only run when both readings positively name the same
+     * process; an unreadable reading could belong to a recycled PID. */
     current_start = get_process_start_time(found_pid);
-    pid_reused = (!start_time_matches(target_start_time, UNKNOWN_START_TIME) &&
-                  !start_time_matches(current_start, UNKNOWN_START_TIME) &&
-                  !start_time_matches(current_start, target_start_time));
-    if (pid_reused) {
+    identity_confirmed =
+        !start_time_matches(target_start_time, UNKNOWN_START_TIME) &&
+        !start_time_matches(current_start, UNKNOWN_START_TIME) &&
+        start_time_matches(current_start, target_start_time);
+    if (!identity_confirmed) {
         if (cfg->verbose) {
             fprintf(stderr,
-                    "Process %ld is no longer the target; not resuming it\n",
+                    "Process %ld identity not confirmed; not resuming it\n",
                     (long)found_pid);
         }
     } else if (cpulimit_kill(found_pid, SIGCONT) != 0 && errno != ESRCH) {
