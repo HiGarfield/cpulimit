@@ -80,6 +80,7 @@ MODE=record
 SELF_TEST_22=0
 SELF_TEST_STOPPED=0
 SELF_TEST_QUOTE=0
+SELF_TEST_TIMEOUT=0
 WAIT_TICKS=40
 # An unrecognized argument must not fall through to record mode: that would
 # silently overwrite the reference baseline with the current build.
@@ -102,6 +103,9 @@ case "${1:-}" in
         ;;
     --self-test-stopped-count)
         SELF_TEST_STOPPED=1
+        ;;
+    --self-test-timeout)
+        SELF_TEST_TIMEOUT=1
         ;;
     *)
         echo "baseline: unknown argument '$1'; expected --check or a self-test" >&2
@@ -131,6 +135,39 @@ OUT="$SCRATCH/stdout"
 ERR="$SCRATCH/stderr"
 GEN="$SCRATCH/generated"
 mkdir -p "$GEN"
+
+# GNU timeout is absent on BSD systems. Use it when available; otherwise
+# install a small portable wrapper that preserves timeout's 124 status.
+if command -v timeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=$(command -v timeout)
+elif command -v gtimeout >/dev/null 2>&1; then
+    TIMEOUT_BIN=$(command -v gtimeout)
+else
+    TIMEOUT_BIN="$SCRATCH/cpulimit_timeout"
+    cat > "$TIMEOUT_BIN" <<'TIMEOUT_EOF'
+#!/bin/sh
+_seconds=$1
+shift
+"$@" &
+_child=$!
+(
+    sleep "$_seconds"
+    kill -TERM "$_child" 2>/dev/null
+    sleep 1
+    kill -KILL "$_child" 2>/dev/null
+) &
+_watch=$!
+wait "$_child"
+_rc=$?
+kill -KILL "$_watch" 2>/dev/null
+wait "$_watch" 2>/dev/null
+if [ "$_rc" -eq 143 ] || [ "$_rc" -eq 137 ]; then
+    exit 124
+fi
+exit "$_rc"
+TIMEOUT_EOF
+    chmod +x "$TIMEOUT_BIN"
+fi
 
 # Results set by every scenario: EC (exit code), DESC (command line shown in
 # the snapshot) and optionally EXTRA (derived observations).
@@ -282,7 +319,7 @@ run_complete() {
     DESC="cpulimit $(quote_args "$@")"
     : > "$OUT"
     : > "$ERR"
-    timeout 20 "$CL" "$@" >"$OUT" 2>"$ERR"
+    "$TIMEOUT_BIN" 20 "$CL" "$@" >"$OUT" 2>"$ERR"
     EC=$?
     sample_stopped_count
     reap_artifacts
@@ -327,9 +364,9 @@ run_preloaded() {
     shift 2
     if [ -n "$_target" ]; then
         CPULIMIT_HOOK_MODE="$_mode" CPULIMIT_HOOK_TARGET_PID="$_target" \
-            LD_PRELOAD="$HOOK_SO" timeout 20 "$CL" "$@" >"$OUT" 2>"$ERR"
+            LD_PRELOAD="$HOOK_SO" "$TIMEOUT_BIN" 20 "$CL" "$@" >"$OUT" 2>"$ERR"
     else
-        CPULIMIT_HOOK_MODE="$_mode" LD_PRELOAD="$HOOK_SO" timeout 20 \
+        CPULIMIT_HOOK_MODE="$_mode" LD_PRELOAD="$HOOK_SO" "$TIMEOUT_BIN" 20 \
             "$CL" "$@" >"$OUT" 2>"$ERR"
     fi
     EC=$?
@@ -405,7 +442,7 @@ sc_07_cmd_shebang_explicit() {
     DESC="cpulimit -l 50 -- <SCRATCH>/badshebang.sh"
     : > "$OUT"
     : > "$ERR"
-    timeout 20 "$CL" -l 50 -- "$_script" >"$OUT" 2>"$ERR"
+    "$TIMEOUT_BIN" 20 "$CL" -l 50 -- "$_script" >"$OUT" 2>"$ERR"
     EC=$?
     sample_stopped_count
     reap_artifacts
@@ -418,7 +455,7 @@ sc_07b_cmd_shebang_bare() {
     DESC="cpulimit -l 50 -- badshebang_bare.sh (found on PATH)"
     : > "$OUT"
     : > "$ERR"
-    PATH="$SCRATCH:$PATH" timeout 20 "$CL" -l 50 -- badshebang_bare.sh \
+    PATH="$SCRATCH:$PATH" "$TIMEOUT_BIN" 20 "$CL" -l 50 -- badshebang_bare.sh \
         >"$OUT" 2>"$ERR"
     EC=$?
     sample_stopped_count
@@ -675,7 +712,7 @@ sc_21_hook_select_controllable() {
     : > "$OUT"
     : > "$ERR"
     CPULIMIT_HOOK_MODE=eperm_all CPULIMIT_HOOK_TARGET_PID="$_small" \
-        LD_PRELOAD="$HOOK_SO" timeout 20 "$CL" -l 50 -v -e busy \
+        LD_PRELOAD="$HOOK_SO" "$TIMEOUT_BIN" 20 "$CL" -l 50 -v -e busy \
         >"$OUT" 2>"$ERR" &
     _cpid=$!
     sleep 3
@@ -731,6 +768,23 @@ skip_scenario() {
     EC=0
     EXTRA="SKIPPED: $1"
 }
+
+if [ "$SELF_TEST_TIMEOUT" -eq 1 ]; then
+    "$TIMEOUT_BIN" 1 /bin/sh -c 'exit 7'
+    SELF_RC=$?
+    if [ "$SELF_RC" -ne 7 ]; then
+        echo "self-test: expected exit 7, got $SELF_RC" >&2
+        exit 1
+    fi
+    "$TIMEOUT_BIN" 1 /bin/sh -c 'sleep 30'
+    SELF_RC=$?
+    if [ "$SELF_RC" -ne 124 ]; then
+        echo "self-test: expected timeout status 124, got $SELF_RC" >&2
+        exit 1
+    fi
+    echo "timeout self-test passed"
+    exit 0
+fi
 
 if [ "$SELF_TEST_QUOTE" -eq 1 ]; then
     SELF_QUOTED=$(quote_args -l 50 -- /bin/sh -c 'exit 7')
