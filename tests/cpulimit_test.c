@@ -15013,6 +15013,36 @@ static int run_parse_capture_stderr(char **args, char *err_out, size_t err_size,
 }
 
 /**
+ * @brief an unknown long option must be reported in full
+ *
+ * @note A fixed 64-byte diagnostic buffer truncated long option names, so
+ *       users could not tell which argument was rejected. The error line
+ *       must contain the exact spelling that was typed.
+ */
+static void test_cli_long_unknown_option_message_is_complete(void) {
+    char arg0[] = "cpulimit";
+    char arg_l[] = "-l";
+    char arg_50[] = "50";
+    char arg_long[] =
+        "--this-is-a-very-long-unknown-option-name-that-exceeds-63-characters";
+    char *args[6];
+    char err_buf[256];
+    int parse_ret;
+    const char *assert_hit;
+
+    args[0] = arg0;
+    args[1] = arg_l;
+    args[2] = arg_50;
+    args[3] = arg_long;
+    args[4] = arg0;
+    args[5] = NULL;
+    parse_ret = run_parse_capture_stderr(args, err_buf, sizeof(err_buf), NULL);
+    assert(parse_ret == EXIT_FAILURE);
+    assert_hit = strstr(err_buf, arg_long);
+    assert(assert_hit != NULL);
+}
+
+/**
  * @brief -e must reject names that can never match a process (N7)
  *
  * @note find_process_by_name() compares the basename for relative names
@@ -18475,6 +18505,7 @@ static void run_cli_tests(void) {
     RUN_TEST(test_cli_no_target);
     RUN_TEST(test_cli_multiple_targets);
     RUN_TEST(test_cli_unknown_option);
+    RUN_TEST(test_cli_long_unknown_option_message_is_complete);
     RUN_TEST(test_cli_missing_arg);
     RUN_TEST(test_cli_long_option_missing_arg_names_long_form);
     RUN_TEST(test_cli_long_option_include_children);

@@ -205,8 +205,9 @@ static int is_short_option_spelling(const char *arg) {
 /**
  * @brief Name a rejected option without trusting optind.
  *
- * @param buf Destination buffer, always NUL-terminated.
+ * @param buf Buffer for synthesized spellings, always NUL-terminated.
  * @param buf_size Size of buf.
+ * @return A typed long option is returned directly; other spellings use buf.
  * @param argc Number of arguments.
  * @param argv Argument vector.
  * @param long_index Index of the matched long option, or -1.
@@ -215,9 +216,9 @@ static int is_short_option_spelling(const char *arg) {
  * @note After an unknown option, optind differs between BSD libc, glibc and
  *       musl, so argv[optind - 1] is not always safe to read.
  */
-static void format_rejected_option(char *buf, size_t buf_size, int argc,
-                                   char **argv, int long_index,
-                                   const struct option *long_options) {
+static const char *format_rejected_option(char *buf, size_t buf_size, int argc,
+                                          char **argv, int long_index,
+                                          const struct option *long_options) {
     const char *typed = NULL;
 
     /*
@@ -232,14 +233,16 @@ static void format_rejected_option(char *buf, size_t buf_size, int argc,
         }
     }
     if (typed != NULL && !is_short_option_spelling(typed)) {
-        (void)snprintf(buf, buf_size, "%s", typed);
-    } else if (long_index >= 0) {
+        return typed;
+    }
+    if (long_index >= 0) {
         (void)snprintf(buf, buf_size, "--%s", long_options[long_index].name);
     } else if (optopt) {
         (void)snprintf(buf, buf_size, "-%c", optopt);
     } else {
         (void)snprintf(buf, buf_size, "?");
     }
+    return buf;
 }
 
 #if defined(__linux__)
@@ -297,6 +300,7 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
     int option_char, ncpu, i, long_index;
     int pid_option_seen = 0, exe_option_seen = 0, limit_option_seen = 0;
     char rejected_option[64];
+    const char *rejected;
     const struct option long_options[] = {
         {"pid", required_argument, NULL, 'p'},
         {"exe", required_argument, NULL, 'e'},
@@ -437,17 +441,19 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
             return -1;
 
         case '?':
-            format_rejected_option(rejected_option, sizeof(rejected_option),
-                                   argc, argv, long_index, long_options);
-            fprintf(stderr, "Error: invalid option '%s'\n\n", rejected_option);
+            rejected =
+                format_rejected_option(rejected_option, sizeof(rejected_option),
+                                       argc, argv, long_index, long_options);
+            fprintf(stderr, "Error: invalid option '%s'\n\n", rejected);
             print_usage(stderr, cfg);
             return EXIT_FAILURE;
 
         case ':':
-            format_rejected_option(rejected_option, sizeof(rejected_option),
-                                   argc, argv, long_index, long_options);
+            rejected =
+                format_rejected_option(rejected_option, sizeof(rejected_option),
+                                       argc, argv, long_index, long_options);
             fprintf(stderr, "Error: option '%s' requires an argument\n\n",
-                    rejected_option);
+                    rejected);
             print_usage(stderr, cfg);
             return EXIT_FAILURE;
 
