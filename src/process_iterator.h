@@ -270,7 +270,8 @@ int classify_process_read_error(void);
  *
  * @note Shared by the platform backends so a polling caller cannot flood
  *       stderr with the same initialization failure on every cycle. The
- *       streak is keyed by message, so a different failure is still reported.
+ *       streak is keyed by the full message, so a different failure is still
+ *       reported even when messages are long.
  */
 void report_iterator_diagnostic(const char *message);
 

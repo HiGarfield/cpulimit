@@ -33,13 +33,20 @@
 #include <string.h>
 #include <sys/types.h>
 
-#define ITERATOR_DIAGNOSTIC_KEY_SIZE 256
-
 /* One report per message keeps different iterator failures visible. */
 static int start_time_scan_error_reported = 0;
 static int start_time_close_error_reported = 0;
-static char last_iterator_diagnostic[ITERATOR_DIAGNOSTIC_KEY_SIZE];
+static char *last_iterator_diagnostic = NULL;
+static int iterator_diagnostic_cleanup_registered = 0;
 static int process_read_error_reported = 0;
+
+/**
+ * @brief Free the retained diagnostic key and clear the streak.
+ */
+static void release_last_iterator_diagnostic(void) {
+    free(last_iterator_diagnostic);
+    last_iterator_diagnostic = NULL;
+}
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -75,19 +82,43 @@ int classify_process_read_error(void) {
 }
 
 void report_iterator_diagnostic(const char *message) {
+    size_t length, size_max;
+    char *copy;
     if (message == NULL || message[0] == '\0') {
         return;
     }
-    if (strcmp(message, last_iterator_diagnostic) == 0) {
+    length = strlen(message);
+    if (last_iterator_diagnostic != NULL &&
+        strlen(last_iterator_diagnostic) == length &&
+        strcmp(message, last_iterator_diagnostic) == 0) {
         return;
     }
+    size_max = 0;
+    size_max--;
+    if (length >= size_max) {
+        release_last_iterator_diagnostic();
+        fprintf(stderr, "%s\n", message);
+        return;
+    }
+    copy = (char *)malloc(length + 1);
+    if (copy == NULL) {
+        /* Without a key the next identical message will print again. */
+        release_last_iterator_diagnostic();
+        fprintf(stderr, "%s\n", message);
+        return;
+    }
+    memcpy(copy, message, length + 1);
+    free(last_iterator_diagnostic);
+    last_iterator_diagnostic = copy;
+    if (!iterator_diagnostic_cleanup_registered &&
+        atexit(release_last_iterator_diagnostic) == 0) {
+        iterator_diagnostic_cleanup_registered = 1;
+    }
     fprintf(stderr, "%s\n", message);
-    (void)snprintf(last_iterator_diagnostic, sizeof(last_iterator_diagnostic),
-                   "%s", message);
 }
 
 void clear_iterator_diagnostic_streak(void) {
-    last_iterator_diagnostic[0] = '\0';
+    release_last_iterator_diagnostic();
 }
 
 void report_process_read_error(int result, const char *context) {
