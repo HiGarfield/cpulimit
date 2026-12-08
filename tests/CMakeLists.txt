@@ -104,8 +104,9 @@ set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
-# The groups have to be disjoint: a source file property is replaced, not
-# merged, so a file listed twice would end up with the last set only.
+# The groups have to be disjoint: each source belongs to exactly one object
+# library so the seam definitions stay private to cpulimit_test. Directory
+# source properties would leak them to busy and multi_process_busy.
 set(CPULIMIT_TEST_SEAM_PLAIN_SOURCES ${CPULIMIT_SRC_COMMON})
 list(REMOVE_ITEM CPULIMIT_TEST_SEAM_PLAIN_SOURCES
      ${CPULIMIT_TEST_SEAM_TIME_ITER_DEFINERS}
@@ -114,15 +115,33 @@ list(REMOVE_ITEM CPULIMIT_TEST_SEAM_PLAIN_SOURCES
      ${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS}
      ${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS})
 
-set_source_files_properties(${CPULIMIT_TEST_SEAM_PLAIN_SOURCES} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
-set_source_files_properties(${CPULIMIT_TEST_SEAM_TIME_ITER_DEFINERS} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
-set_source_files_properties(${CPULIMIT_TEST_SEAM_LIMIT_DEFINERS} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
+set(CPULIMIT_TEST_SEAM_TIME_ITER_SOURCES
+    ${CPULIMIT_TEST_SEAM_TIME_ITER_DEFINERS})
+set(CPULIMIT_TEST_SEAM_LIMIT_SOURCES ${CPULIMIT_TEST_SEAM_LIMIT_DEFINERS})
+set(CPULIMIT_TEST_SEAM_UPDATE_SOURCES ${CPULIMIT_TEST_SEAM_UPDATE_DEFINERS})
+set(CPULIMIT_TEST_SEAM_STARTTIME_SOURCES
+    ${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS})
+set(CPULIMIT_TEST_SEAM_LOADAVG_SOURCES ${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS})
+
+set(CPULIMIT_TEST_SEAM_PLAIN_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_UPDATE}
+    ${CPULIMIT_TEST_SEAM_STARTTIME})
+set(CPULIMIT_TEST_SEAM_TIME_ITER_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_UPDATE}
+    ${CPULIMIT_TEST_SEAM_STARTTIME})
+set(CPULIMIT_TEST_SEAM_LIMIT_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_UPDATE}
+    ${CPULIMIT_TEST_SEAM_STARTTIME})
 # process_set.c additionally gets add_list_elem() renamed, so a test can starve
 # one list element without guessing which call it is: the switch below fails the
 # very next one. malloc() itself is deliberately NOT renamed: a C++ build
@@ -130,20 +149,44 @@ set_source_files_properties(${CPULIMIT_TEST_SEAM_LIMIT_DEFINERS} PROPERTIES
 # "using ::malloc;" as well, which no C++ compiler accepts. add_list_elem() is
 # a project symbol no system header names, so the seam compiles as C and as
 # C++ alike. Only this file is renamed, so every other allocation stays real.
-set_source_files_properties(${CPULIMIT_TEST_SEAM_UPDATE_DEFINERS} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_STARTTIME};add_list_elem=cpulimit_test_add_list_elem")
-set_source_files_properties(${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE}")
-set_source_files_properties(${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS} PROPERTIES
-    COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
+set(CPULIMIT_TEST_SEAM_UPDATE_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_STARTTIME}
+    add_list_elem=cpulimit_test_add_list_elem)
+set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_UPDATE})
+set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_UPDATE}
+    ${CPULIMIT_TEST_SEAM_STARTTIME})
 
-# --- cpulimit_test ---
+foreach(_seam_group IN ITEMS PLAIN TIME_ITER LIMIT UPDATE STARTTIME LOADAVG)
+    string(TOLOWER "${_seam_group}" _seam_group_lower)
+    add_library(cpulimit_test_${_seam_group_lower} OBJECT
+        ${CPULIMIT_TEST_SEAM_${_seam_group}_SOURCES})
+    target_include_directories(cpulimit_test_${_seam_group_lower} PRIVATE
+        ${PROJECT_SOURCE_DIR}/src)
+    target_compile_definitions(cpulimit_test_${_seam_group_lower} PRIVATE
+        ${CPULIMIT_TEST_SEAM_${_seam_group}_DEFINITIONS})
+    add_checked_flags(cpulimit_test_${_seam_group_lower} CPULIMIT_C_FLAGS)
+endforeach()
+
 add_executable(cpulimit_test
     cpulimit_test.c
-    ${CPULIMIT_SRC_COMMON}
+    $<TARGET_OBJECTS:cpulimit_test_plain>
+    $<TARGET_OBJECTS:cpulimit_test_time_iter>
+    $<TARGET_OBJECTS:cpulimit_test_limit>
+    $<TARGET_OBJECTS:cpulimit_test_update>
+    $<TARGET_OBJECTS:cpulimit_test_starttime>
+    $<TARGET_OBJECTS:cpulimit_test_loadavg>
 )
 target_include_directories(cpulimit_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(cpulimit_test ${CPULIMIT_PLATFORM_LIBS})
