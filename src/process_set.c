@@ -425,18 +425,20 @@ static void update_existing_process_entry(struct process *proc,
                                           int ncpu) {
     double elapsed_ms;
     double sample;
-    if (scan_proc->cpu_time < proc->cpu_time ||
-        (!start_time_matches(proc->start_time, UNKNOWN_START_TIME) &&
-         !start_time_matches(scan_proc->start_time, UNKNOWN_START_TIME) &&
-         !start_time_matches(proc->start_time, scan_proc->start_time))) {
+    int known_reuse;
+    known_reuse =
+        !start_time_matches(proc->start_time, UNKNOWN_START_TIME) &&
+        !start_time_matches(scan_proc->start_time, UNKNOWN_START_TIME) &&
+        !start_time_matches(proc->start_time, scan_proc->start_time);
+    if (scan_proc->cpu_time < proc->cpu_time || known_reuse) {
         int was_suspended;
         /* A drop in CPU time or a changed start time means PID reuse. */
         was_suspended = proc->suspended_by_us;
         memcpy(proc, scan_proc, sizeof(*proc));
         proc->cpu_usage = -1;
         proc->cpu_time_ts = *now;
-        /* Preserve suspended_by_us: the snapshot would clear it. */
-        proc->suspended_by_us = was_suspended;
+        /* Only a CPU-time reset can still be the same suspended process. */
+        proc->suspended_by_us = was_suspended && !known_reuse;
         return;
     }
     proc->ppid = scan_proc->ppid;

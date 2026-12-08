@@ -20448,6 +20448,58 @@ test_process_set_keeps_stopped_record_when_identity_unreadable(void) {
 }
 
 /**
+ * @brief a known PID replacement must not inherit the old suspension flag
+ *
+ * @note The CPU-time reuse path keeps the flag because the same process may
+ *       have produced a bad sample. A changed start time proves the PID now
+ *       names a different process, so the new entry starts runnable.
+ */
+static void test_process_set_clears_suspension_flag_on_known_reuse(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(2 * sizeof(struct seam_proc));
+    struct process *tracked;
+    const pid_t target = 4249, child = 4250;
+    const double first_start = 1000.0, second_start = 2000.0;
+    int assert_rc;
+
+    assert(frame != NULL);
+    memset(frame, 0, 2 * sizeof(*frame));
+    frame[0].pid = target;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = first_start;
+    frame[1].pid = child;
+    frame[1].ppid = target;
+    frame[1].cpu_time = 0.0;
+    frame[1].start_time = first_start;
+
+    seam_reset();
+    seam_push_frame(frame, 2);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    assert_rc = init_process_set(&proc_set, target, 1);
+    assert(assert_rc == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+    tracked->suspended_by_us = 1;
+
+    frame[1].cpu_time = 10.0;
+    frame[1].start_time = second_start;
+    seam_push_frame(frame, 2);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+    assert(tracked->suspended_by_us == 0);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    free(frame);
+}
+
+/**
  * @brief a member with no known identity must not receive SIGSTOP
  *
  * @note A member discovered with UNKNOWN_START_TIME used to bypass the whole
@@ -21280,6 +21332,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_keeps_suspension_flag_on_reuse);
     RUN_TEST(test_process_set_keeps_unknown_start_time_fail_closed);
     RUN_TEST(test_process_set_keeps_stopped_record_when_identity_unreadable);
+    RUN_TEST(test_process_set_clears_suspension_flag_on_known_reuse);
     RUN_TEST(test_process_set_resumes_stopped_on_loop_exit);
     RUN_TEST(test_limit_process_reports_scan_failure);
     RUN_TEST(test_limit_process_scan_failure_silent_without_verbose);
