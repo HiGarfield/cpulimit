@@ -3,8 +3,10 @@ include ../common.mk
 # Target binary
 TARGET := cpulimit
 
-# Destination directory
-DESTDIR := /usr/local/bin
+# Installation layout. DESTDIR is a staging prefix, not the final bindir.
+PREFIX ?= /usr/local
+BINDIR ?= $(PREFIX)/bin
+DESTDIR ?=
 
 # Phony targets
 .PHONY: all clean format check install uninstall
@@ -58,11 +60,11 @@ check: $(wildcard *.c *.h) clean
 	clang-tidy $(CLANG_TIDY_OPTS) *.h *.c >"$(CLANG_TIDY_REPORT)" || exit 1
 	@echo "See $(shell pwd)/$(CLANG_TIDY_REPORT) for clang-tidy report."
 
-# Install cpulimit to /usr/local/bin
+# Install cpulimit to $(DESTDIR)$(BINDIR)
 install: $(TARGET)
-	install -d $(DESTDIR)
-	install -m 755 $(TARGET) $(DESTDIR)
+	install -d "$(DESTDIR)$(BINDIR)"
+	install -m 755 $(TARGET) "$(DESTDIR)$(BINDIR)/$(TARGET)"
 
-# Uninstall cpulimit from /usr/local/bin
+# Uninstall cpulimit from $(DESTDIR)$(BINDIR)
 uninstall:
-	rm -f $(DESTDIR)/$(TARGET)
+	rm -f "$(DESTDIR)$(BINDIR)/$(TARGET)"
