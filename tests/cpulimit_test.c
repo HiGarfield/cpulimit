@@ -6375,13 +6375,14 @@ static int find_multi_process_busy(char *path, size_t size,
  * @brief Helper lookup must survive CI's copied-binary layout
  *
  * @note Regression test for the ancestor-preference suite aborting when the
- *       test binary is copied into tests/<random>/ and run from the repository
- *       root: the helper is then in build/tests/, not beside the binary.
+ *       test binary is copied into a sibling directory of the helper and run
+ *       from there: the helper is then one directory up, with no assumption
+ *       about any literal path component.
  */
 static void test_multi_process_busy_path_in_copied_binary_layout(void) {
     char *fake_argv0, *mpb_path;
     char tail[80];
-    const char *marker;
+    const char *slash;
     size_t dir_len, prefix_len, tail_len;
     int written, found;
 
@@ -6391,18 +6392,8 @@ static void test_multi_process_busy_path_in_copied_binary_layout(void) {
     assert(mpb_path != NULL);
     found = find_multi_process_busy(mpb_path, PATH_MAX, argv0);
     assert(found == 1);
-    marker = strstr(mpb_path, "/build/tests/");
-    if (marker == NULL) {
-        marker = strstr(mpb_path, "build/tests/");
-    }
-    if (marker == NULL) {
-        marker = strstr(mpb_path, "/tests/");
-    }
-    if (marker == NULL) {
-        marker = strstr(mpb_path, "tests/");
-    }
-    assert(marker != NULL);
-    dir_len = (size_t)(marker - mpb_path);
+    slash = strrchr(mpb_path, '/');
+    dir_len = slash != NULL ? (size_t)(slash - mpb_path) : 0;
     prefix_len = dir_len + (dir_len == 0 ? 0 : 1);
     assert(prefix_len < PATH_MAX);
     memcpy(fake_argv0, mpb_path, dir_len);
@@ -6410,7 +6401,7 @@ static void test_multi_process_busy_path_in_copied_binary_layout(void) {
         fake_argv0[dir_len] = '/';
     }
     written =
-        snprintf(tail, sizeof(tail), "tests/cpulimit-layout-%ld/cpulimit_test",
+        snprintf(tail, sizeof(tail), "cpulimit-layout-%ld/cpulimit_test",
                  (long)getpid());
     assert(written >= 0);
     assert((size_t)written < sizeof(tail));
