@@ -17896,9 +17896,8 @@ static void test_child_wait_escalation_survives_clock_rewind(void) {
     seam_active = 0;
 
     for (idx = 0; idx < seam_signal_count; idx++) {
-        if (seam_signals[idx].sig == SIGKILL &&
-            (seam_signals[idx].pid == child_pid ||
-             seam_signals[idx].pid == -child_pid)) {
+        if (seam_signals[idx].pid == -child_pid &&
+            seam_signals[idx].sig == SIGKILL) {
             escalations++;
         }
     }
@@ -18135,9 +18134,8 @@ static void test_child_wait_escalates_sigkill_once(void) {
     seam_active = 0;
 
     for (idx = 0; idx < seam_signal_count; idx++) {
-        if (seam_signals[idx].sig == SIGKILL &&
-            (seam_signals[idx].pid == child_pid ||
-             seam_signals[idx].pid == -child_pid)) {
+        if (seam_signals[idx].pid == -child_pid &&
+            seam_signals[idx].sig == SIGKILL) {
             escalations++;
         }
     }
@@ -22261,7 +22259,8 @@ static void test_signal_command_never_signals_pid_one(void) {
  * @note A command can detach from its original process group while its
  *       descendants stay behind. Skipping kill(-pid) in that case leaves
  *       those descendants untouched by quit forwarding and SIGKILL
- *       escalation. The first delivery must always target the group.
+ *       escalation. When the leader has left, both the old group and the
+ *       leader itself must be signalled.
  */
 static void test_signal_command_tries_group_for_departed_leader(void) {
     const pid_t child = (pid_t)424242;
@@ -22280,7 +22279,58 @@ static void test_signal_command_tries_group_for_departed_leader(void) {
     seam_reset();
 
     assert((unsigned int)group_after == (unsigned int)group_before + 1U);
-    assert(direct_after == 0);
+    assert((unsigned int)direct_after == 1U);
+}
+
+/**
+ * @brief signal_command() must not duplicate a signal to a group leader
+ *
+ * @note When the command still leads its own group, kill(-pid) reaches it
+ *       already. A second direct delivery would be redundant and can change
+ *       observable signal counts.
+ */
+static void test_signal_command_avoids_duplicate_for_group_leader(void) {
+    int ready_pipe[2], assert_rc, group_count, direct_count;
+    pid_t child, waited;
+    char ready;
+
+    assert_rc = pipe(ready_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        close(ready_pipe[0]);
+        if (setpgid(0, 0) != 0) {
+            _exit(1);
+        }
+        if (write(ready_pipe[1], "R", 1) != 1) {
+            _exit(1);
+        }
+        pause();
+        _exit(0);
+    }
+    close(ready_pipe[1]);
+    assert_rc = (int)read(ready_pipe[0], &ready, 1);
+    assert(assert_rc == 1);
+    close(ready_pipe[0]);
+
+    seam_reset();
+    seam_active = 1;
+    signal_command(child, SIGTERM, 0);
+    group_count = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     -child, SIGTERM);
+    direct_count = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                      child, SIGTERM);
+    seam_active = 0;
+    seam_reset();
+    kill_and_wait(child, SIGKILL);
+    waited = waitpid(child, NULL, WNOHANG);
+    assert(waited < 0);
+
+    assert((unsigned int)group_count == 1U);
+    assert(direct_count == 0);
 }
 
 /**
@@ -22302,6 +22352,7 @@ static void run_signal_handler_module_tests(void) {
     RUN_TEST(test_signal_command_ignores_nonpositive_pid);
     RUN_TEST(test_signal_command_never_signals_pid_one);
     RUN_TEST(test_signal_command_tries_group_for_departed_leader);
+    RUN_TEST(test_signal_command_avoids_duplicate_for_group_leader);
     RUN_TEST(test_signal_handler_mask_restored_after_configure);
     RUN_TEST(test_signal_handler_reconfigure_delivers_pending);
     RUN_TEST(test_signal_handler_reset_to_default);

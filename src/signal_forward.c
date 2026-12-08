@@ -32,6 +32,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 /**
  * @brief Send a signal to the command, falling back to its own PID.
@@ -41,16 +42,18 @@
  * @param verbose Non-zero to report a failed delivery.
  *
  * The group form is tried first so descendants are reached even when the
- * command has left the group; a failed group delivery falls back to the
- * child PID, which stays reachable when no such group exists or a zombie
- * blocks the group signal. Non-positive PIDs and PID 1 are ignored.
+ * command has left the group. A direct delivery is still required when the
+ * child no longer leads that group, because a successful group signal does
+ * not reach it. Non-positive PIDs and PID 1 are ignored.
  */
 void signal_command(pid_t child_pid, int sig, int verbose) {
+    int group_delivered;
     /* Only a positive PID other than 1 is safe to signal. */
     if (child_pid <= 1) {
         return;
     }
-    if (cpulimit_kill(-child_pid, sig) == 0) {
+    group_delivered = (cpulimit_kill(-child_pid, sig) == 0);
+    if (group_delivered && getpgid(child_pid) == child_pid) {
         return;
     }
     if (cpulimit_kill(child_pid, sig) != 0 && errno != ESRCH) {
