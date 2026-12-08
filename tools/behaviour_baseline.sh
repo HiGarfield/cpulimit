@@ -293,6 +293,13 @@ normalize_stream() {
         -e "s#\(^Process \)[0-9][0-9]*\( found\)#\1<PID>\2#g" \
         -e "s#\(^Process \)[0-9][0-9]*\( terminated\)#\1<PID>\2#g" \
         -e "s#\(^Process \)[0-9][0-9]*\( timed out\)#\1<PID>\2#g" \
+        -e "s#\(^Process \)[0-9][0-9]*\( identity not confirmed\)#\1<PID>\2#g" \
+        -e "s#\(^Cannot verify process \)[0-9][0-9]*#\1<PID>#g" \
+        -e "s#\(Failed to read start time for PID \)[0-9][0-9]*#\1<PID>#g" \
+        -e "s#\(stopped for PID \)[0-9][0-9]*#\1<PID>#g" \
+        -e "s#\(^The target PID \)[0-9][0-9]*#\1<PID>#g" \
+        -e "s#^\(Warning: \)[0-9][0-9]*\( process(es) left suspended\)#\1<SUSPENDED>\2#g" \
+        -e "s#^1 CPU detected\$#<NCPUS> CPU detected#" \
         -e "s#^\([0-9][0-9]*\) CPUs detected\$#<NCPUS> CPUs detected#" \
         -e "s#range (0, [0-9][0-9]*]#range (0, <MAX>]#g" \
         -e "s#^[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%\([[:space:]]*[0-9][0-9]* us\)\{2\}[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%[[:space:]]*\$#<STATS_ROW>#" \
@@ -826,12 +833,26 @@ if [ "$SELF_TEST_NORMALIZE" -eq 1 ]; then
     cat > "$SELF_DIR/input" <<'INPUT_EOF'
 Process 1234 found
 Process 1234 exited with status 7
+Process 1234 identity not confirmed; not resuming it
+Cannot verify process 1234 is still 'busy'; not limiting it
+Failed to read start time for PID 1234: process scan error
+Process group scan failed; CPU limiting stopped for PID 1234, the target is no longer limited
+The target PID 1234 now belongs to a different process
+Warning: 3 process(es) left suspended at shutdown; run 'kill -CONT <pid>' for each to recover.
+1 CPU detected
    12.34%       5000 us       1000 us     83.33%
    n/a       5000 us       1000 us     83.33%
 INPUT_EOF
     cat > "$SELF_DIR/expected" <<'EXPECTED_EOF'
 Process <PID> found
 Process <PID> exited with status 7
+Process <PID> identity not confirmed; not resuming it
+Cannot verify process <PID> is still 'busy'; not limiting it
+Failed to read start time for PID <PID>: process scan error
+Process group scan failed; CPU limiting stopped for PID <PID>, the target is no longer limited
+The target PID <PID> now belongs to a different process
+Warning: <SUSPENDED> process(es) left suspended at shutdown; run 'kill -CONT <pid>' for each to recover.
+<NCPUS> CPU detected
 <STATS_ROW>
 <REPEAT>
 EXPECTED_EOF
