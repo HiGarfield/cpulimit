@@ -58,8 +58,12 @@ file(READ "${_compile_db}" _ct_db_content)
 # is generated at configure time. Refuse to report success when a discovered
 # source is missing from that database, because both tools would skip it.
 file(GLOB _check_src_files "${SRC_DIR}/*.c")
-file(GLOB _check_test_files "${TESTS_DIR}/*.c")
-foreach(_check_file IN LISTS _check_src_files _check_test_files)
+set(_check_all_files ${_check_src_files})
+if(BUILD_TESTS)
+    file(GLOB _check_test_files "${TESTS_DIR}/*.c")
+    list(APPEND _check_all_files ${_check_test_files})
+endif()
+foreach(_check_file IN LISTS _check_all_files)
     get_filename_component(_check_file_abs "${_check_file}" ABSOLUTE)
     string(FIND "${_ct_db_content}" "\"file\": \"${_check_file_abs}\""
            _check_file_pos)
