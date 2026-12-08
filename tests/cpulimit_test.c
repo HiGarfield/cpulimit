@@ -11757,14 +11757,6 @@ static int seam_waitpid_go_fd = -1;
 static int seam_waitpid_calls = 0;
 
 /**
- * @brief Number of waitpid() calls through the seam that passed WNOHANG
- *
- * A reap that must not block has to ask for the non-blocking form, so
- * counting the two forms separately is how a test proves it did.
- */
-static int seam_waitpid_wnohang_calls = 0;
-
-/**
  * @brief Number of waitpid() calls through the seam that could block.
  */
 static int seam_waitpid_blocking_calls = 0;
@@ -12110,7 +12102,6 @@ static void seam_reset(void) {
     seam_waitpid_announce_fd = -1;
     seam_waitpid_go_fd = -1;
     seam_waitpid_calls = 0;
-    seam_waitpid_wnohang_calls = 0;
     seam_waitpid_blocking_calls = 0;
     seam_log_fd = -1;
     seam_hook_sleep = 0;
@@ -16679,9 +16670,7 @@ pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options) {
     char go;
     /* WNOHANG is a bit in options, and both operands are int: take them as
      * unsigned so the test is a bit operation on an unsigned value. */
-    if ((unsigned int)options & (unsigned int)WNOHANG) {
-        seam_waitpid_wnohang_calls++;
-    } else {
+    if (((unsigned int)options & (unsigned int)WNOHANG) == 0) {
         seam_waitpid_blocking_calls++;
     }
     if (!seam_hook_waitpid) {
