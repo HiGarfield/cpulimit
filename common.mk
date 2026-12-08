@@ -79,6 +79,7 @@ CPPCHECK_OPTS := \
     --suppress=ConfigurationNotChecked \
     --suppress=unmatchedSuppression \
     --suppress=checkersReport \
+    --error-exitcode=1 \
     --inline-suppr
 
 ifeq ($(CPPCHECK_CHECK_LEVEL_OK),yes)

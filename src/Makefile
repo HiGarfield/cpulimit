@@ -53,9 +53,9 @@ check: $(wildcard *.c *.h) clean
 	$(call require-tool,clang-tidy)
 	bear --force-wrapper -- $(MAKE) all 2>/dev/null || \
 	bear -- $(MAKE) all
-	cppcheck $(CPPCHECK_OPTS) 2>"$(CPPCHECK_REPORT)"
+	cppcheck $(CPPCHECK_OPTS) 2>"$(CPPCHECK_REPORT)" || exit 1
 	@echo "See $(shell pwd)/$(CPPCHECK_REPORT) for cppcheck report."
-	clang-tidy $(CLANG_TIDY_OPTS) *.h *.c >"$(CLANG_TIDY_REPORT)"
+	clang-tidy $(CLANG_TIDY_OPTS) *.h *.c >"$(CLANG_TIDY_REPORT)" || exit 1
 	@echo "See $(shell pwd)/$(CLANG_TIDY_REPORT) for clang-tidy report."
 
 # Install cpulimit to /usr/local/bin
