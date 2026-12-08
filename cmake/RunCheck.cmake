@@ -54,6 +54,23 @@ endif()
 
 file(READ "${_compile_db}" _ct_db_content)
 
+# GLOB picks up newly added sources at build time, but the compile database
+# is generated at configure time. Refuse to report success when a discovered
+# source is missing from that database, because both tools would skip it.
+file(GLOB _check_src_files "${SRC_DIR}/*.c")
+file(GLOB _check_test_files "${TESTS_DIR}/*.c")
+foreach(_check_file IN LISTS _check_src_files _check_test_files)
+    get_filename_component(_check_file_abs "${_check_file}" ABSOLUTE)
+    string(FIND "${_ct_db_content}" "\"file\": \"${_check_file_abs}\""
+           _check_file_pos)
+    if(_check_file_pos EQUAL -1)
+        message(FATAL_ERROR
+            "${_check_file_abs} is missing from compile_commands.json; "
+            "re-configure the build before running check."
+        )
+    endif()
+endforeach()
+
 # Remove -fanalyzer (GCC static-analysis pass, unknown to Clang).
 string(REPLACE " -fanalyzer" "" _ct_db_content "${_ct_db_content}")
 
