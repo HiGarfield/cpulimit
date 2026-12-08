@@ -178,7 +178,8 @@ void configure_signal_handler(void) {
     }
     chld_action = chld_current;
     chld_action.sa_handler = SIG_DFL;
-    chld_action.sa_flags &= ~SA_NOCLDWAIT;
+    chld_action.sa_flags =
+        (int)((unsigned int)chld_action.sa_flags & ~(unsigned int)SA_NOCLDWAIT);
     if (sigaction(SIGCHLD, &chld_action, NULL) != 0) {
         perror("Failed to reset SIGCHLD");
         goto error;
