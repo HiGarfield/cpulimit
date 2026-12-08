@@ -800,8 +800,8 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
             signal_start = get_process_start_time(pid);
             expected_start = proc->start_time;
             record = find_stopped_pid_record(proc_set, pid);
-            /* A current member's record still names the suspended process. */
-            if (sig == SIGCONT && record != NULL &&
+            /* An outstanding record names the process we suspended. */
+            if (record != NULL &&
                 !start_time_matches(record->start_time, UNKNOWN_START_TIME)) {
                 expected_start = record->start_time;
             }
@@ -810,22 +810,11 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
             signal_known =
                 !start_time_matches(signal_start, UNKNOWN_START_TIME);
             /*
-             * An outstanding suspension record also proves identity for
-             * SIGSTOP. A replacement with a different start time must not be
-             * stopped, and its stale record must be dropped.
-             */
-            if (sig == SIGSTOP && record != NULL &&
-                (start_time_matches(record->start_time, UNKNOWN_START_TIME) ||
-                 !expected_known ||
-                 !start_time_matches(record->start_time, expected_start))) {
-                forget_stopped_pid(proc_set, pid);
-                node = next_node;
-                continue;
-            }
-            /*
              * SIGSTOP fails closed unless both identities are known and
              * equal. SIGCONT still goes out when an identity is unreadable,
-             * because leaving a suspended member stopped is worse.
+             * because leaving a suspended member stopped is worse. Keeping
+             * the record through an unreadable round preserves the only way
+             * to resume a member that later leaves the group.
              */
             if ((sig == SIGSTOP && (!expected_known || !signal_known)) ||
                 (expected_known && signal_known &&

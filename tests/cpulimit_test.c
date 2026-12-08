@@ -20346,6 +20346,88 @@ static void test_process_set_keeps_unknown_start_time_fail_closed(void) {
 }
 
 /**
+ * @brief an unreadable identity must not discard a suspension record
+ *
+ * @note A member can already be stopped when a later scan loses its start
+ *       time. Dropping the record then leaves no way to resume it after it
+ *       leaves the group. The record must survive an unreadable SIGSTOP
+ *       round and still resume the original PID.
+ */
+static void
+test_process_set_keeps_stopped_record_when_identity_unreadable(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = 4248;
+    const double base = 1000.0;
+    int assert_rc, stop_before, stop_after, cont_before, cont_after, members;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = base;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    assert_rc = init_process_set(&proc_set, child, 0);
+    assert(assert_rc == 0);
+
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = base;
+    stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGSTOP);
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGSTOP);
+    assert((unsigned int)stop_after == (unsigned int)stop_before + 1U);
+
+    /* A reused entry with an unreadable identity keeps the suspension. */
+    frame[0].cpu_time = -1.0;
+    frame[0].start_time = UNKNOWN_START_TIME;
+    seam_push_frame(frame, 1);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+
+    seam_start_time_idx = 0;
+    seam_start_time_count = 0;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    assert(stop_after == seam_count_signals(seam_signals,
+                                            (int)seam_signal_count, child,
+                                            SIGSTOP));
+
+    /* The member leaves the group; its record must still resume it. */
+    seam_repeat_last = 0;
+    seam_push_frame(NULL, 0);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+    members = (int)process_set_member_count(&proc_set);
+    assert(members == 0);
+
+    cont_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGCONT);
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = base;
+    process_set_send_signal(&proc_set, SIGCONT, 0);
+    cont_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGCONT);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    free(frame);
+
+    assert((unsigned int)cont_after == (unsigned int)cont_before + 1U);
+}
+
+/**
  * @brief a member with no known identity must not receive SIGSTOP
  *
  * @note A member discovered with UNKNOWN_START_TIME used to bypass the whole
@@ -21177,6 +21259,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_entry_resets_on_reuse_and_backward_clock);
     RUN_TEST(test_process_set_keeps_suspension_flag_on_reuse);
     RUN_TEST(test_process_set_keeps_unknown_start_time_fail_closed);
+    RUN_TEST(test_process_set_keeps_stopped_record_when_identity_unreadable);
     RUN_TEST(test_process_set_resumes_stopped_on_loop_exit);
     RUN_TEST(test_limit_process_reports_scan_failure);
     RUN_TEST(test_limit_process_scan_failure_silent_without_verbose);
