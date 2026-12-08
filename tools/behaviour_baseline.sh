@@ -129,6 +129,10 @@ HOOK_READY=0
 if gcc -shared -fPIC -o "$HOOK_SO" "$SCRIPT_DIR/hook.c" -ldl 2>/dev/null; then
     HOOK_READY=1
 fi
+if [ "$MODE" = check ] && [ "$HOOK_READY" -eq 0 ]; then
+    echo "baseline: hook.so could not be built; --check cannot verify scenarios 17-22" >&2
+    exit 2
+fi
 
 SCRATCH=$(mktemp -d)
 OUT="$SCRATCH/stdout"
