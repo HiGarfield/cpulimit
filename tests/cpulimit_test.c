@@ -17866,8 +17866,9 @@ static void test_child_wait_escalation_survives_clock_rewind(void) {
     seam_active = 0;
 
     for (idx = 0; idx < seam_signal_count; idx++) {
-        if (seam_signals[idx].pid == child_pid &&
-            seam_signals[idx].sig == SIGKILL) {
+        if (seam_signals[idx].sig == SIGKILL &&
+            (seam_signals[idx].pid == child_pid ||
+             seam_signals[idx].pid == -child_pid)) {
             escalations++;
         }
     }
@@ -18003,9 +18004,11 @@ static void test_child_wait_resumes_on_clock_failure(void) {
     count = seam_read_child_log(log_pipe[0]);
     close(log_pipe[0]);
     /* The child must have been resumed and escalated before the bail-out. */
-    assert_rc = seam_count_signals(seam_child_log, count, target, SIGCONT);
+    assert_rc = seam_count_signals(seam_child_log, count, target, SIGCONT) +
+                seam_count_signals(seam_child_log, count, -target, SIGCONT);
     assert(assert_rc >= 1);
-    kill_count = seam_count_signals(seam_child_log, count, target, SIGKILL);
+    kill_count = seam_count_signals(seam_child_log, count, target, SIGKILL) +
+                 seam_count_signals(seam_child_log, count, -target, SIGKILL);
     assert(kill_count >= 1);
 }
 
@@ -18102,8 +18105,9 @@ static void test_child_wait_escalates_sigkill_once(void) {
     seam_active = 0;
 
     for (idx = 0; idx < seam_signal_count; idx++) {
-        if (seam_signals[idx].pid == child_pid &&
-            seam_signals[idx].sig == SIGKILL) {
+        if (seam_signals[idx].sig == SIGKILL &&
+            (seam_signals[idx].pid == child_pid ||
+             seam_signals[idx].pid == -child_pid)) {
             escalations++;
         }
     }
@@ -22168,6 +22172,34 @@ static void test_signal_command_never_signals_pid_one(void) {
 }
 
 /**
+ * @brief signal_command() must try the group even if the child left it
+ *
+ * @note A command can detach from its original process group while its
+ *       descendants stay behind. Skipping kill(-pid) in that case leaves
+ *       those descendants untouched by quit forwarding and SIGKILL
+ *       escalation. The first delivery must always target the group.
+ */
+static void test_signal_command_tries_group_for_departed_leader(void) {
+    const pid_t child = (pid_t)424242;
+    int group_before, group_after, direct_after;
+
+    seam_reset();
+    seam_active = 1;
+    group_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                      -child, SIGKILL);
+    signal_command(child, SIGKILL, 0);
+    group_after = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     -child, SIGKILL);
+    direct_after = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                      child, SIGKILL);
+    seam_active = 0;
+    seam_reset();
+
+    assert((unsigned int)group_after == (unsigned int)group_before + 1U);
+    assert(direct_after == 0);
+}
+
+/**
  * @brief Run the SIGNAL_HANDLER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22185,6 +22217,7 @@ static void run_signal_handler_module_tests(void) {
     RUN_TEST(test_signal_handler_reconfigure_resets_state);
     RUN_TEST(test_signal_command_ignores_nonpositive_pid);
     RUN_TEST(test_signal_command_never_signals_pid_one);
+    RUN_TEST(test_signal_command_tries_group_for_departed_leader);
     RUN_TEST(test_signal_handler_mask_restored_after_configure);
     RUN_TEST(test_signal_handler_reconfigure_delivers_pending);
     RUN_TEST(test_signal_handler_reset_to_default);
