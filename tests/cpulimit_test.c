@@ -22371,12 +22371,14 @@ static void test_iterator_diagnostic_reports_once_per_streak(void) {
 static void test_iterator_diagnostic_dedups_long_messages(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, count;
     pid_t child, waited;
-    size_t total = 0, prefix_len;
-    char *capture, *walk;
-    char message[320];
+    size_t total = 0, prefix_len, message_len;
+    char *capture, *message, *walk;
 
-    memset(message, 'x', sizeof(message));
-    message[sizeof(message) - 1] = '\0';
+    message_len = 320;
+    message = (char *)malloc(message_len);
+    assert(message != NULL);
+    memset(message, 'x', message_len);
+    message[message_len - 1] = '\0';
     prefix_len = sizeof("long diagnostic: ") - 1;
     memcpy(message, "long diagnostic: ", prefix_len);
 
@@ -22435,6 +22437,7 @@ static void test_iterator_diagnostic_dedups_long_messages(void) {
     }
     assert(count == 1);
     free(capture);
+    free(message);
 }
 
 /**
