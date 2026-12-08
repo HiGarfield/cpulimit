@@ -30,6 +30,7 @@
 #include "process_iterator.h"
 #include "process_table.h"
 #include "time_util.h"
+#include "util.h"
 
 #include <errno.h>
 #include <float.h>
@@ -228,7 +229,7 @@ static int undo_unrecorded_suspension(pid_t pid, double start_time) {
             return RECORD_STOPPED_RESUMED;
         }
     }
-    if (kill(pid, SIGCONT) != 0 && errno != ESRCH) {
+    if (cpulimit_kill(pid, SIGCONT) != 0 && errno != ESRCH) {
         return RECORD_STOPPED_STILL_STOPPED;
     }
     return RECORD_STOPPED_RESUMED;
@@ -322,7 +323,7 @@ int resume_stopped_pids(struct process_set *proc_set, int verbose) {
                 }
             }
             /* Keep the record on a non-ESRCH failure for a later retry. */
-            if (resumed && kill(pid, SIGCONT) != 0) {
+            if (resumed && cpulimit_kill(pid, SIGCONT) != 0) {
                 int err = errno;
                 /* Warn once for a retained record. */
                 warn_signal_failure(SIGCONT, pid, err, verbose && !rec->warned,
@@ -830,7 +831,7 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
                 continue;
             }
         }
-        kill_result = kill(pid, sig);
+        kill_result = cpulimit_kill(pid, sig);
 
         if (kill_result != 0) {
             int saved_errno = errno;

@@ -26,9 +26,11 @@
 #include "util.h"
 
 #include <errno.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/resource.h>
+#include <sys/wait.h>
 
 #if defined(__linux__) || defined(__FreeBSD__)
 /* <sched.h> is Linux/FreeBSD only; macOS uses the Mach thread policy API. */
@@ -46,6 +48,18 @@
 
 /* One report per message keeps one allocation site from hiding another. */
 static char last_allocation_failure[ALLOCATION_DIAGNOSTIC_KEY_SIZE];
+
+int cpulimit_kill(pid_t pid, int sig) {
+    return kill(pid, sig);
+}
+
+long cpulimit_random(void) {
+    return random();
+}
+
+pid_t cpulimit_waitpid(pid_t pid, int *status, int options) {
+    return waitpid(pid, status, options);
+}
 
 void report_allocation_failure(const char *message) {
     if (message == NULL || message[0] == '\0') {

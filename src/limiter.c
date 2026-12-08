@@ -36,6 +36,7 @@
 #include "signal_forward.h"
 #include "signal_handler.h"
 #include "time_util.h"
+#include "util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -281,7 +282,7 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                     "Process %ld is no longer the target; not resuming it\n",
                     (long)found_pid);
         }
-    } else if (kill(found_pid, SIGCONT) != 0 && errno != ESRCH) {
+    } else if (cpulimit_kill(found_pid, SIGCONT) != 0 && errno != ESRCH) {
         int err = errno;
         if (cfg->verbose) {
             fprintf(stderr, "kill(%ld, SIGCONT) failed: %s\n", (long)found_pid,

@@ -138,7 +138,8 @@ static double get_dynamic_time_slot(struct dynamic_time_slot_ctx *ctx) {
     }
 
     /* Add small jitter to avoid synchronizing with timer ticks. */
-    return ctx->time_slot * (0.95 + (double)(random() % 1001) / 10000.0);
+    return ctx->time_slot *
+           (0.95 + (double)(cpulimit_random() % 1001) / 10000.0);
 }
 
 /**

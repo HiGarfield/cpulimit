@@ -26,6 +26,7 @@
 #include "signal_forward.h"
 
 #include "signal_handler.h"
+#include "util.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -52,10 +53,11 @@ void signal_command(pid_t child_pid, int sig, int verbose) {
     }
     /* Verify the child still leads its group before kill(-pid, ...). */
     /* The check and the kill leave a race POSIX cannot close. */
-    if (getpgid(child_pid) == child_pid && kill(-child_pid, sig) == 0) {
+    if (getpgid(child_pid) == child_pid &&
+        cpulimit_kill(-child_pid, sig) == 0) {
         return;
     }
-    if (kill(child_pid, sig) != 0 && errno != ESRCH) {
+    if (cpulimit_kill(child_pid, sig) != 0 && errno != ESRCH) {
         int err = errno;
         if (verbose) {
             fprintf(stderr, "kill(%ld, %d) failed: %s\n", (long)child_pid, sig,

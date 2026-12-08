@@ -22065,6 +22065,30 @@ static void test_allocation_failure_reports_once_per_streak(void) {
 }
 
 /**
+ * @brief Project syscall wrappers must forward to the real operations
+ *
+ * @note Tests hook the project wrappers instead of libc names so the seam
+ *       stays valid in C++ mode. This covers the real implementation when
+ *       the seam is inactive.
+ */
+static void test_util_syscall_wrappers(void) {
+    pid_t child, waited;
+    int status, assert_rc;
+
+    assert_rc = cpulimit_kill(getpid(), 0);
+    assert(assert_rc == 0);
+    assert(cpulimit_random() >= 0);
+
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        _exit(0);
+    }
+    waited = cpulimit_waitpid(child, &status, 0);
+    assert(waited == child);
+}
+
+/**
  * @brief Run the UTIL MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22081,6 +22105,7 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_realtime_does_not_reach_children);
     RUN_TEST(test_util_long_to_pid_t);
     RUN_TEST(test_util_getloadavg_validates_sample_count);
+    RUN_TEST(test_util_syscall_wrappers);
     RUN_TEST(test_allocation_failure_reports_once_per_streak);
 #if defined(__linux__)
     RUN_TEST(test_util_read_file_contents);

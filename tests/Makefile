@@ -49,15 +49,18 @@ busy multi_process_busy: %: %.o $(LOAD_OBJS)
 # Mirrors tests/CMakeLists.txt: the race tests replace the program's
 # sources of non-determinism by renaming those entry points at compile
 # time. cpulimit_test.c itself is left alone so it keeps calling the real
-# implementations and can forward to them while the seam is inactive.
+# implementations and can forward to them while the seam is inactive. The
+# seam renames project wrappers in src/util.c, never libc names, so the
+# renamed translation units still compile as C++.
 #
 # A file that DEFINES a renamed entry point must not have that rename
 # applied, or its own definition would be renamed too and collide with the
 # test's replacement. Every source therefore receives all renames except
 # the ones it defines; the lists below are the definers.
 #
-SEAM_ALL_FLAGS := -Dkill=cpulimit_test_kill -Drandom=cpulimit_test_random \
-	-Dwaitpid=cpulimit_test_waitpid
+SEAM_ALL_FLAGS := -Dcpulimit_kill=cpulimit_test_kill \
+	-Dcpulimit_random=cpulimit_test_random \
+	-Dcpulimit_waitpid=cpulimit_test_waitpid
 # The load average is reached through the project's own wrapper, not the libc
 # getloadavg(), so that the uClibc < 1.0.42 fallback stays a plain definition.
 SEAM_LOADAVG_FLAGS := -Dcpulimit_getloadavg=cpulimit_test_getloadavg
@@ -90,12 +93,13 @@ SEAM_UPDATE_SRC := $(SRC)/process_set.c
 SEAM_STARTTIME_SRC := $(SRC)/process_iterator_common.c
 SEAM_LIST_ELEM_SRC := $(SRC)/process_set.c
 SEAM_LOADAVG_SRC := $(SRC)/util.c
+SEAM_SYSWRAP_SRC := $(SRC)/util.c
 
 SEAM_OBJS := $(SEAM_SRC:$(SRC)/%.c=%.o)
 
 # One rule for all of them: each file gets every rename except its own.
 $(SEAM_OBJS): %.o: $(SRC)/%.c $(TEST_HEADER_DEPS)
-	$(CC) $(ALL_CFLAGS) $(SEAM_ALL_FLAGS) $(if $(filter $<,$(SEAM_LOADAVG_SRC)),,$(SEAM_LOADAVG_FLAGS)) $(if $(filter $<,$(SEAM_TIME_ITER_SRC)),,$(SEAM_TIME_ITER_FLAGS)) $(if $(filter $<,$(SEAM_LIMIT_SRC)),,$(SEAM_LIMIT_FLAGS)) $(if $(filter $<,$(SEAM_UPDATE_SRC)),,$(SEAM_UPDATE_FLAGS)) $(if $(filter $<,$(SEAM_STARTTIME_SRC)),,$(SEAM_STARTTIME_FLAGS)) $(if $(filter $<,$(SEAM_LIST_ELEM_SRC)),$(SEAM_LIST_ELEM_FLAGS)) -c $< -o $@
+	$(CC) $(ALL_CFLAGS) $(if $(filter $<,$(SEAM_SYSWRAP_SRC)),,$(SEAM_ALL_FLAGS)) $(if $(filter $<,$(SEAM_LOADAVG_SRC)),,$(SEAM_LOADAVG_FLAGS)) $(if $(filter $<,$(SEAM_TIME_ITER_SRC)),,$(SEAM_TIME_ITER_FLAGS)) $(if $(filter $<,$(SEAM_LIMIT_SRC)),,$(SEAM_LIMIT_FLAGS)) $(if $(filter $<,$(SEAM_UPDATE_SRC)),,$(SEAM_UPDATE_FLAGS)) $(if $(filter $<,$(SEAM_STARTTIME_SRC)),,$(SEAM_STARTTIME_FLAGS)) $(if $(filter $<,$(SEAM_LIST_ELEM_SRC)),$(SEAM_LIST_ELEM_FLAGS)) -c $< -o $@
 
 cpulimit_test: cpulimit_test.o $(SEAM_OBJS)
 	$(CC) $(ALL_CFLAGS) $^ $(ALL_LDFLAGS) -o $@

@@ -26,8 +26,8 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #
 # The race tests in cpulimit_test.c must not depend on scheduling luck, so
 # they replace the sources of non-determinism: the monotonic clock and the
-# sleeps driven by it, the process iterator, kill(), random() (duty-cycle
-# jitter) and cpulimit_getloadavg() (time slot scaling).
+# sleeps driven by it, the process iterator, the project syscall wrappers
+# (signals, duty-cycle jitter and child reaping) and cpulimit_getloadavg().
 #
 # The replacements are reached by renaming those entry points at compile
 # time, only for the sources compiled into this test binary; cpulimit_test.c
@@ -46,15 +46,18 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #   - limit_process.c defines limit_process()
 # so each of the three groups below gets every rename except its own.
 #
+# Signals, randomness and child reaping are reached through project wrappers
+# in util.c. Renaming those project names keeps the seam valid in C++ mode:
+# system headers also declare the libc names, which must never be renamed.
 # The load average is reached through cpulimit_getloadavg(), the project's
 # own wrapper around the BSD/GNU getloadavg(), so it is renamed as a group
 # of its own: renaming the libc name would instead fight the fallback that
 # provides it on uClibc < 1.0.42.
 
 set(CPULIMIT_TEST_SEAM_ALL
-    kill=cpulimit_test_kill
-    random=cpulimit_test_random
-    waitpid=cpulimit_test_waitpid)
+    cpulimit_kill=cpulimit_test_kill
+    cpulimit_random=cpulimit_test_random
+    cpulimit_waitpid=cpulimit_test_waitpid)
 
 set(CPULIMIT_TEST_SEAM_LOADAVG
     cpulimit_getloadavg=cpulimit_test_getloadavg)
@@ -96,7 +99,8 @@ set(CPULIMIT_TEST_SEAM_UPDATE_DEFINERS
 set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/process_iterator_common.c)
 
-# util.c defines cpulimit_getloadavg(), so it must keep the real name.
+# util.c defines cpulimit_getloadavg() and the syscall wrappers, so it must
+# keep all of those real names.
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
@@ -134,7 +138,7 @@ set_source_files_properties(${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS} PROPERTIES
     "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_LOADAVG};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE}")
 set_source_files_properties(${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS} PROPERTIES
     COMPILE_DEFINITIONS
-    "${CPULIMIT_TEST_SEAM_ALL};${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
+    "${CPULIMIT_TEST_SEAM_TIME_ITER};${CPULIMIT_TEST_SEAM_LIMIT};${CPULIMIT_TEST_SEAM_UPDATE};${CPULIMIT_TEST_SEAM_STARTTIME}")
 
 # --- cpulimit_test ---
 add_executable(cpulimit_test

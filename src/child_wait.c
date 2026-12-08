@@ -29,6 +29,7 @@
 #include "signal_forward.h"
 #include "signal_handler.h"
 #include "time_util.h"
+#include "util.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -57,10 +58,10 @@
 static void recover_child_on_clock_error(pid_t child_pid,
                                          const struct cpulimit_cfg *cfg) {
     pid_t waited;
-    kill(child_pid, SIGCONT);
+    cpulimit_kill(child_pid, SIGCONT);
     signal_command(child_pid, SIGKILL, cfg->verbose);
     do {
-        waited = waitpid(child_pid, NULL, 0);
+        waited = cpulimit_waitpid(child_pid, NULL, 0);
     } while (waited < 0 && errno == EINTR);
     if (waited < 0 && errno != ECHILD) {
         perror("waitpid");
@@ -103,7 +104,7 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
     /* waitpid() reaps only direct children. */
     while (1) {
         int status;
-        pid_t wpid = waitpid(child_pid, &status, WNOHANG);
+        pid_t wpid = cpulimit_waitpid(child_pid, &status, WNOHANG);
 
         if (wpid == child_pid) {
             child_reaped = 1;
