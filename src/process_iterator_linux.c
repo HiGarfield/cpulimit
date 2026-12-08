@@ -93,7 +93,7 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     long ppid;
     double user_time, sys_time;
     double start_time = UNKNOWN_START_TIME;
-    int parsed;
+    int parsed, read_result;
     size_t cmd_len;
     /* -1: not looked up; -2: a failed lookup is latched. */
     static long sc_clk_tck = -1;
@@ -107,7 +107,9 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     }
     buffer = read_file_contents(statfile);
     if (buffer == NULL) {
-        return classify_process_read_error();
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "read /proc stat");
+        return read_result;
     }
     /* The last ')' ends comm, which may contain parentheses or newlines. */
     p = strrchr(buffer, ')');
@@ -164,7 +166,9 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     }
     buffer = read_file_contents(cmdline_path);
     if (buffer == NULL) {
-        return classify_process_read_error();
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "read /proc cmdline");
+        return read_result;
     }
     /* Copy only the bytes present; proc was zeroed at entry. */
     cmd_len = strlen(buffer);

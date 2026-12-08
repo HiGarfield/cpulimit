@@ -152,6 +152,7 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize) {
     size_t size, payload_size, argv0_len;
     char *procargs;
     const char *sp, *end, *nul;
+    int read_result;
 
     if (buf == NULL || bufsize == 0) {
         return -1;
@@ -162,7 +163,9 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize) {
     size = sizeof(argmax);
     /* sysctl() reports the bytes written; guard against a short read. */
     if (sysctl(mib_argmax, 2, &argmax, &size, NULL, 0) != 0) {
-        return classify_process_read_error();
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "sysctl(KERN_ARGMAX)");
+        return read_result;
     }
     if (size != sizeof(argmax) || argmax <= 0) {
         return -1;
@@ -177,8 +180,8 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize) {
 
     size = payload_size;
     if (sysctl(mib, 3, procargs, &size, NULL, 0) != 0) {
-        int read_result;
         read_result = classify_process_read_error();
+        report_process_read_error(read_result, "sysctl(KERN_PROCARGS2)");
         free(procargs);
         return read_result;
     }

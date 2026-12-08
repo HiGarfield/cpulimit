@@ -93,7 +93,7 @@ static kvm_t *open_kvm(void) {
  *       errno does not. The shared classifier then decides whether to skip.
  */
 static int classify_kvm_read_error(kvm_t *kvm_descriptor) {
-    int saved_errno = errno;
+    int saved_errno = errno, result;
     const char *message = kvm_geterr(kvm_descriptor);
     if (saved_errno != 0) {
         errno = saved_errno;
@@ -102,7 +102,9 @@ static int classify_kvm_read_error(kvm_t *kvm_descriptor) {
     } else {
         errno = 0;
     }
-    return classify_process_read_error();
+    result = classify_process_read_error();
+    report_process_read_error(result, "kvm process read");
+    return result;
 }
 
 /**

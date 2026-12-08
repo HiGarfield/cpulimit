@@ -3478,7 +3478,12 @@ static void test_process_iterator_process_is_stopped(void) {
  */
 static void test_process_iterator_hard_read_error(void) {
     pid_t wrapper_pid, waited;
-    int status, exited, exit_code;
+    int err_pipe[2], status, exited, exit_code, assert_rc;
+    size_t total = 0;
+    char *capture;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
 
     fflush(stdout);
     fflush(stderr);
@@ -3490,6 +3495,11 @@ static void test_process_iterator_hard_read_error(void) {
         struct process_filter filter;
         struct process *proc;
         int fd, i, ret;
+        close(err_pipe[0]);
+        if (dup2(err_pipe[1], STDERR_FILENO) < 0) {
+            _exit(7);
+        }
+        close(err_pipe[1]);
         if (getrlimit(RLIMIT_NOFILE, &limits) != 0) {
             _exit(2);
         }
@@ -3527,12 +3537,30 @@ static void test_process_iterator_hard_read_error(void) {
         free(proc);
         _exit(ret == PROCESS_ITER_ERROR ? EXIT_SUCCESS : EXIT_FAILURE);
     }
+    close(err_pipe[1]);
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
     waited = waitpid(wrapper_pid, &status, 0);
     assert(waited == wrapper_pid);
     exited = WIFEXITED(status);
     assert(exited);
     exit_code = WEXITSTATUS(status);
     assert(exit_code == EXIT_SUCCESS);
+    assert(strstr(capture, "read /proc stat:") != NULL);
+    free(capture);
 }
 #endif
 
