@@ -185,7 +185,7 @@ trap cleanup EXIT
 # --- observable helpers -----------------------------------------------------
 
 stopped_count() {
-    ps -eo pid,stat,args --no-headers 2>/dev/null |
+    ps -Ao pid=,stat=,command= 2>/dev/null |
         awk -v scratch="$SCRATCH" -v cl="$CL" \
             -v busy="$BUSY" -v multi="$MULTI" \
             '$2 ~ /T/ {
@@ -227,7 +227,7 @@ reap_artifacts() {
     # touching a running process that merely mentions the same path: the
     # harness itself lives under a directory named cpulimit, so matching on
     # the bare project name would reach the script running right now.
-    ps -eo pid,stat,args --no-headers 2>/dev/null |
+    ps -Ao pid=,stat=,command= 2>/dev/null |
         awk -v scratch="$SCRATCH" -v cl="$CL" \
             -v busy="$BUSY" -v multi="$MULTI" \
             '$2 ~ /T/ {
@@ -830,6 +830,19 @@ if [ "$SELF_TEST_STOPPED" -eq 1 ]; then
     wait "$SELF_UNRELATED" 2>/dev/null
     if [ "$SELF_COUNT" -ne 0 ]; then
         echo "self-test: unrelated stopped process counted as $SELF_COUNT" >&2
+        exit 1
+    fi
+
+    ( exec -a "$SCRATCH/marker-stopped" sleep 30 ) &
+    SELF_MATCHED=$!
+    kill -STOP "$SELF_MATCHED" 2>/dev/null
+    sleep 0.2
+    SELF_COUNT=$(stopped_count)
+    kill -CONT "$SELF_MATCHED" 2>/dev/null
+    kill -KILL "$SELF_MATCHED" 2>/dev/null
+    wait "$SELF_MATCHED" 2>/dev/null
+    if [ "$SELF_COUNT" -lt 1 ]; then
+        echo "self-test: matching stopped process counted as $SELF_COUNT" >&2
         exit 1
     fi
     echo "stopped count self-test passed"
