@@ -184,6 +184,8 @@ DESC=""
 EXTRA=""
 # Sampled once, right after the cpulimit run exits, before any cleanup.
 RUN_STOPPED=0
+# Direct command children observed for the current scenario.
+TRACKED_PIDS=""
 
 cleanup() {
     rm -rf "$SCRATCH"
@@ -192,11 +194,25 @@ trap cleanup EXIT
 
 # --- observable helpers -----------------------------------------------------
 
+remember_children_of() {
+    _parent_pid=$1
+    _children=$(ps -Ao pid=,ppid=,stat=,command= 2>/dev/null |
+        awk -v parent="$_parent_pid" '$2 == parent { print $1 }')
+    for _child_pid in $_children; do
+        TRACKED_PIDS="$TRACKED_PIDS $_child_pid"
+    done
+}
+
 stopped_count() {
     ps -Ao pid=,stat=,command= 2>/dev/null |
         awk -v scratch="$SCRATCH" -v cl="$CL" \
-            -v busy="$BUSY" -v multi="$MULTI" \
-            '$2 ~ /T/ {
+            -v busy="$BUSY" -v multi="$MULTI" -v pids="$TRACKED_PIDS" \
+            'BEGIN {
+                 n = split(pids, tracked, " ")
+                 for (i = 1; i <= n; i++) wanted[tracked[i]] = 1
+             }
+             $2 ~ /T/ {
+                 if (wanted[$1])            { print $1; next }
                  if (index($0, scratch) > 0) { print $1; next }
                  if (index($0, cl) > 0)     { print $1; next }
                  if (index($0, busy) > 0)   { print $1; next }
@@ -237,8 +253,13 @@ reap_artifacts() {
     # the bare project name would reach the script running right now.
     ps -Ao pid=,stat=,command= 2>/dev/null |
         awk -v scratch="$SCRATCH" -v cl="$CL" \
-            -v busy="$BUSY" -v multi="$MULTI" \
-            '$2 ~ /T/ {
+            -v busy="$BUSY" -v multi="$MULTI" -v pids="$TRACKED_PIDS" \
+            'BEGIN {
+                 n = split(pids, tracked, " ")
+                 for (i = 1; i <= n; i++) wanted[tracked[i]] = 1
+             }
+             $2 ~ /T/ {
+                 if (wanted[$1])            { print $1; next }
                  if (index($0, scratch) > 0) { print $1; next }
                  if (index($0, cl) > 0)     { print $1; next }
                  if (index($0, busy) > 0)   { print $1; next }
@@ -349,6 +370,7 @@ run_bounded() {
     "$CL" "$@" >"$OUT" 2>"$ERR" &
     _cpid=$!
     sleep "$_slp"
+    remember_children_of "$_cpid"
     kill -"$_sig" "$_cpid" 2>/dev/null
     # Wait generously so the SIGKILL-escalation scenario can complete, but
     # never indefinitely: a wedged run must fail loudly instead of hanging
@@ -570,6 +592,7 @@ sc_16_sigkill_escalation() {
     "$CL" -l 50 -- /bin/sh -c 'trap "" TERM; sleep 30' >"$OUT" 2>"$ERR" &
     _cpid=$!
     sleep 1
+    remember_children_of "$_cpid"
     kill -TERM "$_cpid" 2>/dev/null
     _ticks=0
     while kill -0 "$_cpid" 2>/dev/null && [ "$_ticks" -lt 40 ]; do
@@ -857,6 +880,7 @@ if [ "$SELF_TEST_22" -eq 1 ]; then
 fi
 
 if [ "$SELF_TEST_STOPPED" -eq 1 ]; then
+    TRACKED_PIDS=""
     sleep 30 &
     SELF_UNRELATED=$!
     kill -STOP "$SELF_UNRELATED" 2>/dev/null
@@ -880,6 +904,21 @@ if [ "$SELF_TEST_STOPPED" -eq 1 ]; then
     wait "$SELF_MATCHED" 2>/dev/null
     if [ "$SELF_COUNT" -lt 1 ]; then
         echo "self-test: matching stopped process counted as $SELF_COUNT" >&2
+        exit 1
+    fi
+
+    sleep 30 &
+    SELF_TRACKED=$!
+    kill -STOP "$SELF_TRACKED" 2>/dev/null
+    TRACKED_PIDS=" $SELF_TRACKED"
+    sleep 0.2
+    SELF_COUNT=$(stopped_count)
+    TRACKED_PIDS=""
+    kill -CONT "$SELF_TRACKED" 2>/dev/null
+    kill -KILL "$SELF_TRACKED" 2>/dev/null
+    wait "$SELF_TRACKED" 2>/dev/null
+    if [ "$SELF_COUNT" -lt 1 ]; then
+        echo "self-test: tracked stopped process counted as $SELF_COUNT" >&2
         exit 1
     fi
     echo "stopped count self-test passed"
@@ -935,6 +974,7 @@ for name in $SCENARIOS; do
     DESC=""
     EXTRA=""
     RUN_STOPPED=0
+    TRACKED_PIDS=""
     : > "$OUT"
     : > "$ERR"
     sc_$name
