@@ -1020,6 +1020,11 @@ for name in $SCENARIOS; do
     TRACKED_PIDS=""
     : > "$OUT"
     : > "$ERR"
+    if ! declare -F "sc_$name" >/dev/null 2>&1; then
+        echo "FAIL $name: scenario function is missing" >&2
+        FAILED=$((FAILED + 1))
+        continue
+    fi
     sc_$name
     emit_snapshot "$name" "$GEN/$name.txt"
     case "$MODE" in
