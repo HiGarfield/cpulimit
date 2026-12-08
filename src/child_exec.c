@@ -28,6 +28,7 @@
 #include "cli.h"
 #include "script_check.h"
 #include "signal_handler.h"
+#include "util.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -198,7 +199,12 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
         goto error_out;
     }
     check_path = cfg->command_args[0];
-    resolved = (char *)malloc(PATH_MAX);
+    resolved = (char *)cpulimit_malloc(PATH_MAX);
+    if (resolved == NULL) {
+        ignore_sigpipe_for_diagnostics();
+        report_allocation_failure(
+            "Memory allocation failed for command path resolution");
+    }
     /* Heap-allocate the PATH buffer: a stack array exceeds 512 bytes. */
     /* Check explicit paths as given, bare names after PATH resolution. */
     if (strchr(check_path, '/') != NULL) {

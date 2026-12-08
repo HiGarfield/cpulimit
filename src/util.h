@@ -30,6 +30,7 @@
 extern "C" {
 #endif
 
+#include <stddef.h>
 #include <sys/param.h>
 #include <sys/types.h>
 
@@ -76,6 +77,16 @@ extern "C" {
 #define CLAMP(x, low, high)                                                    \
     ((x) < (low) ? (low) : ((x) > (high) ? (high) : (x)))
 #endif
+
+/**
+ * @brief Allocate memory through the project seam point.
+ *
+ * @param size Number of bytes to allocate.
+ * @return The allocated block, or NULL on failure.
+ *
+ * @note Tests replace this project function, never the libc malloc symbol.
+ */
+void *cpulimit_malloc(size_t size);
 
 /**
  * @brief Send a POSIX signal through the project seam point.

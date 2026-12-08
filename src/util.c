@@ -49,6 +49,10 @@
 /* One report per message keeps one allocation site from hiding another. */
 static char last_allocation_failure[ALLOCATION_DIAGNOSTIC_KEY_SIZE];
 
+void *cpulimit_malloc(size_t size) {
+    return malloc(size);
+}
+
 int cpulimit_kill(pid_t pid, int sig) {
     return kill(pid, sig);
 }

@@ -62,6 +62,9 @@ set(CPULIMIT_TEST_SEAM_ALL
 set(CPULIMIT_TEST_SEAM_LOADAVG
     cpulimit_getloadavg=cpulimit_test_getloadavg)
 
+set(CPULIMIT_TEST_SEAM_MALLOC
+    cpulimit_malloc=cpulimit_test_malloc)
+
 set(CPULIMIT_TEST_SEAM_TIME_ITER
     get_current_time=cpulimit_test_get_current_time
     sleep_timespec=cpulimit_test_sleep_timespec
@@ -104,6 +107,10 @@ set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
+# util.c defines cpulimit_malloc(); only callers rename the project wrapper.
+set(CPULIMIT_TEST_SEAM_MALLOC_DEFINERS
+    ${PROJECT_SOURCE_DIR}/src/child_exec.c)
+
 # The groups have to be disjoint: each source belongs to exactly one object
 # library so the seam definitions stay private to cpulimit_test. Directory
 # source properties would leak them to busy and multi_process_busy.
@@ -113,7 +120,8 @@ list(REMOVE_ITEM CPULIMIT_TEST_SEAM_PLAIN_SOURCES
      ${CPULIMIT_TEST_SEAM_LIMIT_DEFINERS}
      ${CPULIMIT_TEST_SEAM_UPDATE_DEFINERS}
      ${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS}
-     ${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS})
+     ${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS}
+     ${CPULIMIT_TEST_SEAM_MALLOC_DEFINERS})
 
 set(CPULIMIT_TEST_SEAM_TIME_ITER_SOURCES
     ${CPULIMIT_TEST_SEAM_TIME_ITER_DEFINERS})
@@ -122,6 +130,7 @@ set(CPULIMIT_TEST_SEAM_UPDATE_SOURCES ${CPULIMIT_TEST_SEAM_UPDATE_DEFINERS})
 set(CPULIMIT_TEST_SEAM_STARTTIME_SOURCES
     ${CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS})
 set(CPULIMIT_TEST_SEAM_LOADAVG_SOURCES ${CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS})
+set(CPULIMIT_TEST_SEAM_MALLOC_SOURCES ${CPULIMIT_TEST_SEAM_MALLOC_DEFINERS})
 
 set(CPULIMIT_TEST_SEAM_PLAIN_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_ALL}
@@ -130,6 +139,14 @@ set(CPULIMIT_TEST_SEAM_PLAIN_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_LIMIT}
     ${CPULIMIT_TEST_SEAM_UPDATE}
     ${CPULIMIT_TEST_SEAM_STARTTIME})
+set(CPULIMIT_TEST_SEAM_MALLOC_DEFINITIONS
+    ${CPULIMIT_TEST_SEAM_ALL}
+    ${CPULIMIT_TEST_SEAM_LOADAVG}
+    ${CPULIMIT_TEST_SEAM_TIME_ITER}
+    ${CPULIMIT_TEST_SEAM_LIMIT}
+    ${CPULIMIT_TEST_SEAM_UPDATE}
+    ${CPULIMIT_TEST_SEAM_STARTTIME}
+    ${CPULIMIT_TEST_SEAM_MALLOC})
 set(CPULIMIT_TEST_SEAM_TIME_ITER_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_ALL}
     ${CPULIMIT_TEST_SEAM_LOADAVG}
@@ -168,7 +185,7 @@ set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_UPDATE}
     ${CPULIMIT_TEST_SEAM_STARTTIME})
 
-foreach(_seam_group IN ITEMS PLAIN TIME_ITER LIMIT UPDATE STARTTIME LOADAVG)
+foreach(_seam_group IN ITEMS PLAIN TIME_ITER LIMIT UPDATE STARTTIME LOADAVG MALLOC)
     string(TOLOWER "${_seam_group}" _seam_group_lower)
     add_library(cpulimit_test_${_seam_group_lower} OBJECT
         ${CPULIMIT_TEST_SEAM_${_seam_group}_SOURCES})
@@ -187,6 +204,7 @@ add_executable(cpulimit_test
     $<TARGET_OBJECTS:cpulimit_test_update>
     $<TARGET_OBJECTS:cpulimit_test_starttime>
     $<TARGET_OBJECTS:cpulimit_test_loadavg>
+    $<TARGET_OBJECTS:cpulimit_test_malloc>
 )
 target_include_directories(cpulimit_test PRIVATE ${PROJECT_SOURCE_DIR}/src)
 target_link_libraries(cpulimit_test ${CPULIMIT_PLATFORM_LIBS})

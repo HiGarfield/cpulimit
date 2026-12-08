@@ -25,6 +25,7 @@
 
 #undef NDEBUG
 
+#include "../src/child_exec.h"
 #include "../src/child_wait.h"
 #include "../src/cli.h"
 #include "../src/cpu_count.h"
@@ -12001,6 +12002,7 @@ int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
                                 unsigned int prior_scan_failures);
 pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options);
+void *cpulimit_test_malloc(size_t size);
 
 /*
  * Replacements referenced by the sources compiled into this test binary.
@@ -12051,6 +12053,7 @@ struct list_node *cpulimit_test_add_list_elem(struct list *lst, void *elem);
 static int seam_list_elem_fails_next = 0;
 static int seam_list_elem_call_count = 0;
 static int seam_list_elem_fail_call = 0;
+static int seam_malloc_fails = 0;
 
 static void seam_reset(void) {
     seam_active = 0;
@@ -12082,6 +12085,7 @@ static void seam_reset(void) {
     seam_list_elem_fails_next = 0;
     seam_list_elem_call_count = 0;
     seam_list_elem_fail_call = 0;
+    seam_malloc_fails = 0;
     seam_next_process_fails = 0;
     seam_single_pid_scan_fails = 0;
     seam_single_pid_fail_active = 0;
@@ -16303,6 +16307,21 @@ double cpulimit_test_get_process_start_time(pid_t pid) {
         return seam_start_time_queue[seam_start_time_idx++];
     }
     return seam_start_time_default;
+}
+
+/**
+ * @brief Replacement for cpulimit_malloc(), for child_exec.c only
+ *
+ * @param size Number of bytes to allocate.
+ * @return NULL when scripted to fail, otherwise a real allocation.
+ */
+/* cppcheck-suppress unusedFunction */
+void *cpulimit_test_malloc(size_t size) {
+    if (seam_malloc_fails) {
+        seam_malloc_fails = 0;
+        return NULL;
+    }
+    return cpulimit_malloc(size);
 }
 
 /**
@@ -23622,6 +23641,75 @@ static void test_limiter_skips_resume_when_identity_unknown(void) {
 }
 
 /**
+ * @brief A failed PATH buffer allocation must be reported
+ *
+ * @note child_exec.c used to silently skip the shebang precheck when its
+ *       PATH buffer allocation failed. The fallback still execs, but the
+ *       memory error must be visible on stderr.
+ */
+static void test_exec_child_reports_path_allocation_failure(void) {
+    struct cpulimit_cfg cfg;
+    char *args[2];
+    char name[] = "cpulimit_test_missing_command";
+    char err_buf[256], sync_byte;
+    int err_pipe[2], sync_pipe[2], assert_rc, status;
+    pid_t child, waited;
+    size_t total = 0;
+    const char *hit;
+
+    args[0] = name;
+    args[1] = NULL;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.command_mode = 1;
+    cfg.command_args = args;
+    cfg.cpu_limit = 0.5;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(sync_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        close(err_pipe[0]);
+        assert_rc = dup2(err_pipe[1], STDERR_FILENO);
+        if (assert_rc < 0) {
+            _exit(1);
+        }
+        close(err_pipe[1]);
+        seam_malloc_fails = 1;
+        exec_child_process(&cfg, sync_pipe[0], sync_pipe[1]);
+        _exit(1);
+    }
+    close(err_pipe[1]);
+    close(sync_pipe[1]);
+    assert_rc = (int)read(sync_pipe[0], &sync_byte, 1);
+    assert(assert_rc == 1);
+    close(sync_pipe[0]);
+    while (total < sizeof(err_buf) - 1) {
+        ssize_t got =
+            read(err_pipe[0], err_buf + total, sizeof(err_buf) - 1 - total);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            break;
+        }
+        total += (size_t)got;
+    }
+    err_buf[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+
+    hit = strstr(err_buf, "Memory allocation failed for command path");
+    assert(hit != NULL);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -23688,6 +23776,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_exec_sync_quit_during_stalled_setup);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_resumes_target);
     RUN_TEST(test_limiter_skips_resume_when_identity_unknown);
+    RUN_TEST(test_exec_child_reports_path_allocation_failure);
     RUN_TEST(test_child_wait_sigkill_escalation);
     RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
     RUN_TEST(test_child_wait_clock_failure_after_forward);
