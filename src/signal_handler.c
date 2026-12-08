@@ -132,6 +132,7 @@ error:
  * @note Exits with an error when the mask or a registration fails.
  */
 void configure_signal_handler(void) {
+    struct sigaction chld_action, chld_current;
     sigset_t *block_mask = NULL, *old_mask = NULL;
     /* Every error path after the block must restore the original mask. */
     int blocked = 0;
@@ -169,10 +170,22 @@ void configure_signal_handler(void) {
     }
 
     /* An inherited SIG_IGN would auto-reap command children and break the
-       exit-status contract, so make SIGCHLD waitable again. Use signal():
-       BSD libc keeps historical SIGCHLD state that this call clears. */
-    if (signal(SIGCHLD, SIG_DFL) == SIG_ERR) {
+       exit-status contract. Rebuild the action from the current one and
+       clear SA_NOCLDWAIT explicitly, then verify the stored disposition. */
+    if (sigaction(SIGCHLD, NULL, &chld_current) != 0) {
+        perror("sigaction query SIGCHLD");
+        goto error;
+    }
+    chld_action = chld_current;
+    chld_action.sa_handler = SIG_DFL;
+    chld_action.sa_flags &= ~SA_NOCLDWAIT;
+    if (sigaction(SIGCHLD, &chld_action, NULL) != 0) {
         perror("Failed to reset SIGCHLD");
+        goto error;
+    }
+    if (sigaction(SIGCHLD, NULL, &chld_current) != 0 ||
+        chld_current.sa_handler != SIG_DFL) {
+        fprintf(stderr, "SIGCHLD was not restored to SIG_DFL\n");
         goto error;
     }
 
