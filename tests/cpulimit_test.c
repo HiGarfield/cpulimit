@@ -21335,6 +21335,7 @@ static void test_record_stopped_pid_reports_undo_failure(void);
 /* test, which is defined later (next to the other record tests). */
 static void test_record_stopped_pid_undo_failure_is_silent(void);
 static void test_record_stopped_pid_undo_skips_recycled_pid(void);
+static void test_record_stopped_pid_keeps_known_identity(void);
 
 static void run_process_set_module_tests(void) {
     printf("\n=== PROCESS_SET MODULE TESTS ===\n");
@@ -21385,6 +21386,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_clock_error_reaps_child_ignoring_term);
     RUN_TEST(test_stopped_pids_record_does_not_duplicate);
     RUN_TEST(test_record_stopped_pid_reports_undo_failure);
+    RUN_TEST(test_record_stopped_pid_keeps_known_identity);
     RUN_TEST(test_record_stopped_pid_undo_skips_recycled_pid);
     RUN_TEST(test_record_stopped_pid_undo_failure_is_silent);
     RUN_TEST(test_send_signal_clears_state_only_for_sigcont);
@@ -21649,6 +21651,59 @@ static void test_record_stopped_pid_reports_undo_failure(void) {
 
     ret = close_process_set(&proc_set);
     assert(ret == 0);
+}
+
+/**
+ * @brief An unreadable re-record must not erase a known suspension identity
+ *
+ * @note A failed SIGCONT re-records the suspension with the entry's current
+ *       start time, which may be unreadable. Replacing a known timestamp with
+ *       UNKNOWN removes the PID-reuse guard from the deferred resume path.
+ */
+static void test_record_stopped_pid_keeps_known_identity(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4243;
+    int ret, resume_result, cont_before, cont_after;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = 1000.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0);
+    assert(ret == 0);
+    ret = record_stopped_pid(&proc_set, child, 1000.0);
+    assert(ret == 0);
+    ret = record_stopped_pid(&proc_set, child, UNKNOWN_START_TIME);
+    assert(ret == 0);
+    clear_list(proc_set.proc_list);
+
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = 2000.0;
+    cont_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGCONT);
+    resume_result = resume_stopped_pids(&proc_set, 0);
+    cont_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGCONT);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+
+    assert(resume_result == 0);
+    assert(cont_after == cont_before);
 }
 
 /**

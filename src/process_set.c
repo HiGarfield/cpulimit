@@ -260,7 +260,11 @@ int record_stopped_pid(struct process_set *proc_set, pid_t pid,
          node = node->next) {
         rec = (struct stopped_pid_record *)node->data;
         if (rec != NULL && rec->pid == pid) {
-            rec->start_time = start_time;
+            /* An unreadable update cannot invalidate a known identity. */
+            if (!start_time_matches(start_time, UNKNOWN_START_TIME) ||
+                start_time_matches(rec->start_time, UNKNOWN_START_TIME)) {
+                rec->start_time = start_time;
+            }
             return 0;
         }
     }
