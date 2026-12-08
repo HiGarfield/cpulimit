@@ -81,6 +81,7 @@ SELF_TEST_22=0
 SELF_TEST_STOPPED=0
 SELF_TEST_QUOTE=0
 SELF_TEST_TIMEOUT=0
+SELF_TEST_NORMALIZE=0
 WAIT_TICKS=40
 # An unrecognized argument must not fall through to record mode: that would
 # silently overwrite the reference baseline with the current build.
@@ -106,6 +107,9 @@ case "${1:-}" in
         ;;
     --self-test-timeout)
         SELF_TEST_TIMEOUT=1
+        ;;
+    --self-test-normalize)
+        SELF_TEST_NORMALIZE=1
         ;;
     *)
         echo "baseline: unknown argument '$1'; expected --check or a self-test" >&2
@@ -264,10 +268,14 @@ normalize_stream() {
         -e "s#\(target process \)[0-9][0-9]*\( is cpulimit itself\)#\1<PID>\2#g" \
         -e "s#\(^Limiting process \)[0-9][0-9]*#\1<PID>#g" \
         -e "s#\(^Process group of PID \)[0-9][0-9]*\(: \)[0-9][0-9]*\( member\)#\1<PID>\2<MEMBERS>\3#g" \
-        -e "s#\(^Process \)[0-9][0-9]*\( exited with status\| found\| terminated\| timed out\)#\1<PID>\2#g" \
+        -e "s#\(^Process \)[0-9][0-9]*\( exited with status\)#\1<PID>\2#g" \
+        -e "s#\(^Process \)[0-9][0-9]*\( found\)#\1<PID>\2#g" \
+        -e "s#\(^Process \)[0-9][0-9]*\( terminated\)#\1<PID>\2#g" \
+        -e "s#\(^Process \)[0-9][0-9]*\( timed out\)#\1<PID>\2#g" \
         -e "s#^\([0-9][0-9]*\) CPUs detected\$#<NCPUS> CPUs detected#" \
         -e "s#range (0, [0-9][0-9]*]#range (0, <MAX>]#g" \
-        -e "s#^[[:space:]]*\([0-9][0-9]*\.[0-9][0-9]*%\|n/a\)\([[:space:]]*[0-9][0-9]* us\)\{2\}[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%[[:space:]]*\$#<STATS_ROW>#" \
+        -e "s#^[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%\([[:space:]]*[0-9][0-9]* us\)\{2\}[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%[[:space:]]*\$#<STATS_ROW>#" \
+        -e "s#^[[:space:]]*n/a\([[:space:]]*[0-9][0-9]* us\)\{2\}[[:space:]]*[0-9][0-9]*\.[0-9][0-9]*%[[:space:]]*\$#<STATS_ROW>#" \
         -e "s#$SCRATCH#<SCRATCH>#g" \
         "$1" |
         awk '{
@@ -787,6 +795,31 @@ if [ "$SELF_TEST_TIMEOUT" -eq 1 ]; then
         exit 1
     fi
     echo "timeout self-test passed"
+    exit 0
+fi
+
+if [ "$SELF_TEST_NORMALIZE" -eq 1 ]; then
+    SELF_DIR=$(mktemp -d)
+    cat > "$SELF_DIR/input" <<'INPUT_EOF'
+Process 1234 found
+Process 1234 exited with status 7
+   12.34%       5000 us       1000 us     83.33%
+   n/a       5000 us       1000 us     83.33%
+INPUT_EOF
+    cat > "$SELF_DIR/expected" <<'EXPECTED_EOF'
+Process <PID> found
+Process <PID> exited with status 7
+<STATS_ROW>
+<REPEAT>
+EXPECTED_EOF
+    normalize_stream "$SELF_DIR/input" > "$SELF_DIR/output"
+    if ! diff -u "$SELF_DIR/expected" "$SELF_DIR/output"; then
+        echo "self-test: stream normalization differs" >&2
+        rm -rf "$SELF_DIR"
+        exit 1
+    fi
+    rm -rf "$SELF_DIR"
+    echo "stream normalization self-test passed"
     exit 0
 fi
 
