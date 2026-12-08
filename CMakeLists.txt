@@ -57,8 +57,9 @@ if(CMAKE_CROSSCOMPILING)
     set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
 endif()
 string(TOUPPER "${CMAKE_BUILD_TYPE}" _cpulimit_build_type)
-if(CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-static( |$)" OR
-   CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type} MATCHES "(^| )-static( |$)")
+set(_cpulimit_static_flags
+    "${CMAKE_C_FLAGS} ${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_EXE_LINKER_FLAGS_${_cpulimit_build_type}}")
+if(_cpulimit_static_flags MATCHES "(^| )-static( |$)")
     set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
     set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
 endif()
@@ -169,6 +170,7 @@ if(CPULIMIT_BUILD_TESTS)
                 "-DTEST_BINARY=$<TARGET_FILE:cpulimit_test>"
                 -P "${PROJECT_SOURCE_DIR}/cmake/RunValgrind.cmake"
             COMMENT "Running dynamic analysis with valgrind..."
+            WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/tests"
             VERBATIM
         )
         add_dependencies(valgrind cpulimit_test busy multi_process_busy)
