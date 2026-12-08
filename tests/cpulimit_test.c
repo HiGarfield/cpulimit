@@ -23307,7 +23307,8 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
         if (current_chld.sa_handler != SIG_DFL) {
             _exit(44);
         }
-        if ((current_chld.sa_flags & SA_NOCLDWAIT) != 0) {
+        if (((unsigned int)current_chld.sa_flags &
+             (unsigned int)SA_NOCLDWAIT) != 0) {
             _exit(45);
         }
         test_mute_output();
