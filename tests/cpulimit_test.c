@@ -18611,7 +18611,7 @@ static void test_process_set_resumes_stopped_on_loop_exit(void) {
 static void scan_failure_driver_child(int write_fd, int verbose) {
     struct seam_proc *visible;
     int ret;
-    int err_fd;
+    int err_fd, devnull;
 
     /*
      * Do all setup (including the malloc and its assert) before the stderr
@@ -18644,6 +18644,17 @@ static void scan_failure_driver_child(int write_fd, int verbose) {
      * open redirected descriptor.
      */
     fflush(stderr);
+    /*
+     * Verbose statistics go to stdout. Redirect it as well: FreeBSD line-
+     * buffers stdout, so _exit() would otherwise leave the group and stats
+     * lines in the test log while only stderr reaches the parent.
+     */
+    fflush(stdout);
+    devnull = open("/dev/null", O_WRONLY);
+    assert(devnull >= 0);
+    (void)dup2(devnull, STDOUT_FILENO);
+    close(devnull);
+
     err_fd = dup2(write_fd, STDERR_FILENO);
     if (err_fd < 0) {
         _exit(EXIT_FAILURE);
