@@ -62,6 +62,14 @@ if(CMAKE_EXE_LINKER_FLAGS MATCHES "(^| )-static( |$)" OR
     set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
     set(CPULIMIT_VALGRIND_SKIP_REASON "a statically linked test binary")
 endif()
+# Valgrind on macOS aborts inside its own signal handling while the suite
+# installs handlers (m_signals.c assertion). Skip the target there instead of
+# reporting a false product failure; Linux and FreeBSD still run memcheck.
+if(APPLE)
+    set(CPULIMIT_VALGRIND_SUPPORTED FALSE)
+    set(CPULIMIT_VALGRIND_SKIP_REASON
+        "macOS valgrind signal handling (upstream assertion)")
+endif()
 
 if(NOT CLANG_FORMAT_EXECUTABLE)
     message(WARNING
