@@ -23068,10 +23068,20 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        struct sigaction current_chld;
-        int mode_result;
+        struct sigaction ignore_chld, current_chld;
+        int mode_result, setup_rc;
 
-        (void)signal(SIGCHLD, SIG_IGN);
+        /*
+         * Install the inherited ignore state with sigaction(), the same
+         * interface the production reset uses. signal() has historical BSD
+         * SIGCHLD semantics that a later sigaction(SIG_DFL) cannot undo.
+         */
+        memset(&ignore_chld, 0, sizeof(ignore_chld));
+        ignore_chld.sa_handler = SIG_IGN;
+        setup_rc = sigemptyset(&ignore_chld.sa_mask);
+        assert(setup_rc == 0);
+        setup_rc = sigaction(SIGCHLD, &ignore_chld, NULL);
+        assert(setup_rc == 0);
         /*
          * The command exits immediately, so a real process-table scan can
          * fail transiently on FreeBSD and hide the SIGCHLD result behind a
@@ -23088,6 +23098,9 @@ static void test_command_mode_with_inherited_sigchld_ignored(void) {
         }
         if (current_chld.sa_handler != SIG_DFL) {
             _exit(44);
+        }
+        if ((current_chld.sa_flags & SA_NOCLDWAIT) != 0) {
+            _exit(45);
         }
         test_mute_output();
         mode_result = run_command_mode(&cfg);
