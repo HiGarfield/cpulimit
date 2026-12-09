@@ -88,10 +88,11 @@ void increase_priority(void);
 /**
  * @brief Get system load averages.
  *
- * @param loadavg Array receiving the samples.
+ * @param loadavg Array receiving the samples, or NULL when nelem is 0.
  * @param nelem Number of samples requested (1-3: 1, 5 and 15 minutes).
  * @return Number of samples written, capped at 3; 0 for nelem 0; -1 for a
- *         negative count or a system error.
+ *         negative count, a NULL destination with nelem > 0, or a system
+ *         error.
  *
  * Wraps getloadavg(), or derives the values from sysinfo() on uClibc
  * versions that lack it. Both paths validate nelem before writing.
