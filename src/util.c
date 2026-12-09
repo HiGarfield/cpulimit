@@ -41,26 +41,51 @@
 #include <mach/thread_policy.h>
 #endif
 
-#define ALLOCATION_DIAGNOSTIC_KEY_SIZE 256
-
 /* One report per message keeps one allocation site from hiding another. */
-static char last_allocation_failure[ALLOCATION_DIAGNOSTIC_KEY_SIZE];
+static char *last_allocation_failure = NULL;
+static int allocation_failure_cleanup_registered = 0;
+
+/**
+ * @brief Release the retained allocation diagnostic key at process exit.
+ */
+static void release_last_allocation_failure(void) {
+    free(last_allocation_failure);
+    last_allocation_failure = NULL;
+}
 
 void report_allocation_failure(const char *message) {
+    size_t length;
+    char *copy;
+
     if (message == NULL || message[0] == '\0') {
         return;
     }
-    if (strcmp(message, last_allocation_failure) == 0) {
+    if (last_allocation_failure != NULL &&
+        strcmp(message, last_allocation_failure) == 0) {
         return;
     }
+    length = strlen(message);
+    copy = (char *)malloc(length + 1);
+    if (copy == NULL) {
+        /* Without a key the next identical message will print again. */
+        release_last_allocation_failure();
+        fprintf(stderr, "%s\n", message);
+        return;
+    }
+    memcpy(copy, message, length + 1);
+    free(last_allocation_failure);
+    last_allocation_failure = copy;
+    if (!allocation_failure_cleanup_registered &&
+        atexit(release_last_allocation_failure) == 0) {
+        allocation_failure_cleanup_registered = 1;
+    }
     fprintf(stderr, "%s\n", message);
-    (void)snprintf(last_allocation_failure, sizeof(last_allocation_failure),
-                   "%s", message);
 }
 
 void clear_allocation_failure_streak(const char *message) {
-    if (message != NULL && strcmp(message, last_allocation_failure) == 0) {
-        last_allocation_failure[0] = '\0';
+    if (message != NULL && last_allocation_failure != NULL &&
+        strcmp(message, last_allocation_failure) == 0) {
+        release_last_allocation_failure();
     }
 }
 

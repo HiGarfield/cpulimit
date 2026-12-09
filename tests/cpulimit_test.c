@@ -22243,6 +22243,87 @@ static void test_util_syscall_wrappers(void) {
 }
 
 /**
+ * @brief Long allocation diagnostics keep one report per streak
+ *
+ * @note A fixed-size streak key truncated long messages. The second identical
+ *       report then compared unequal and printed again. The key must retain
+ *       the whole message so the streak is suppressed correctly.
+ */
+static void test_allocation_failure_streak_keeps_long_messages(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, waited, count;
+    pid_t child;
+    size_t total = 0, prefix_len, message_len;
+    char *capture, *message;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    message = (char *)malloc(600);
+    assert(message != NULL);
+    prefix_len = strlen("Memory allocation failed for a long diagnostic ");
+    message_len = 599;
+    memcpy(message, "Memory allocation failed for a long diagnostic ",
+           prefix_len);
+    memset(message + prefix_len, 'A', message_len - prefix_len);
+    message[message_len] = '\0';
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result;
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        clear_allocation_failure_streak(message);
+        report_allocation_failure(message);
+        report_allocation_failure(message);
+        clear_allocation_failure_streak(message);
+        report_allocation_failure(message);
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(2048);
+    assert(capture != NULL);
+    while (total < 2047) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 2047 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+
+    count = 0;
+    for (walk = capture; *walk != '\0'; walk++) {
+        if (*walk == '\n') {
+            count++;
+        }
+    }
+    assert(count == 2);
+    free(capture);
+    free(message);
+}
+
+/**
  * @brief Run the UTIL MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22261,6 +22342,7 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_getloadavg_validates_sample_count);
     RUN_TEST(test_util_syscall_wrappers);
     RUN_TEST(test_allocation_failure_reports_once_per_streak);
+    RUN_TEST(test_allocation_failure_streak_keeps_long_messages);
 #if defined(__linux__)
     RUN_TEST(test_util_read_file_contents);
     RUN_TEST(test_util_read_file_contents_errno);
