@@ -259,8 +259,8 @@ static void test_burn_until_killed(void) {
     parent_pid = getppid();
     for (;;) {
         volatile int spin;
-        for (spin = 0; spin < 20000; spin = spin + 1) {
-            ;
+        for (spin = 0; spin < 20000;) {
+            spin = spin + 1;
         }
         if (kill(parent_pid, 0) != 0 && errno == ESRCH) {
             _exit(EXIT_FAILURE);
@@ -6675,8 +6675,8 @@ static void test_process_set_cpu_usage(void) {
         test_leave_realtime();
         while (keep_running && !is_quit_flag_set()) {
             volatile int dummy_var;
-            for (dummy_var = 0; dummy_var < 1000; dummy_var = dummy_var + 1) {
-                ;
+            for (dummy_var = 0; dummy_var < 1000;) {
+                dummy_var = dummy_var + 1;
             }
         }
         _exit(EXIT_SUCCESS);
@@ -6728,8 +6728,8 @@ static void test_process_set_rapid_updates(void) {
         volatile int keep_running = 1;
         while (keep_running && !is_quit_flag_set()) {
             volatile int dummy_var;
-            for (dummy_var = 0; dummy_var < 1000; dummy_var = dummy_var + 1) {
-                ;
+            for (dummy_var = 0; dummy_var < 1000;) {
+                dummy_var = dummy_var + 1;
             }
         }
         _exit(EXIT_SUCCESS);
@@ -6815,8 +6815,8 @@ static void test_process_set_single(int include_children) {
         test_leave_realtime();
         while (keep_running && !is_quit_flag_set()) {
             volatile int dummy_var;
-            for (dummy_var = 0; dummy_var < 1000; dummy_var = dummy_var + 1) {
-                ;
+            for (dummy_var = 0; dummy_var < 1000;) {
+                dummy_var = dummy_var + 1;
             }
         }
         _exit(EXIT_SUCCESS);
@@ -7623,8 +7623,8 @@ static void test_limit_process_basic(void) {
     /* Keep processes running until terminated */
     while (keep_running && !is_quit_flag_set()) {
         volatile int dummy_var;
-        for (dummy_var = 0; dummy_var < 1000; dummy_var = dummy_var + 1) {
-            ;
+        for (dummy_var = 0; dummy_var < 1000;) {
+            dummy_var = dummy_var + 1;
         }
     }
     _exit(EXIT_SUCCESS);
@@ -7813,8 +7813,8 @@ static void test_limit_process_resumes_orphaned_descendant(void) {
             test_leave_realtime();
             for (;;) {
                 volatile int spin;
-                for (spin = 0; spin < 20000; spin = spin + 1) {
-                    ;
+                for (spin = 0; spin < 20000;) {
+                    spin = spin + 1;
                 }
                 /*
                  * Best effort: the write end is non-blocking, so a full
@@ -8733,8 +8733,8 @@ static int run_sigcount_child(const char *ready_path) {
          slot < SIGCOUNT_HANDSHAKE_BURSTS && sigcont_delivery_count == 0;
          slot++) {
         volatile int spin;
-        for (spin = 0; spin < 20000; spin = spin + 1) {
-            ;
+        for (spin = 0; spin < 20000;) {
+            spin = spin + 1;
         }
     }
     if (sigcont_delivery_count == 0) {
