@@ -170,7 +170,11 @@ match it can control.
   itself to a real-time scheduling policy (and lowers its `nice` value), so it
   reacts to usage spikes without delay and enforces the limit more precisely.
 - **PID 1 (init) is never limited.** Suspending it would freeze or crash the
-  system, so there is no exception on any platform.
+  system, so there is no exception on any platform. `-p 1` is rejected during
+  input validation. On Linux, an `-e` name that resolves only to init is also
+  rejected at argument-check time with a dedicated message. On macOS and
+  FreeBSD that name resolves to no target, and the diagnostic is printed only
+  in lazy mode or with `-v`.
 - **`-p` and command mode exit when the target stops.** Use `-z` (or `-p`,
   which implies it) when the run should end as soon as the target is gone.
   Without it, `-e` keeps waiting and re-attaches whenever the target
