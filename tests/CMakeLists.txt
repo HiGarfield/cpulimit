@@ -44,7 +44,7 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #   - the platform iterators define init_process_iterator(),
 #     get_next_process() and close_process_iterator()
 #   - limit_process.c defines limit_process()
-# so each of the three groups below gets every rename except its own.
+# so each seam group below gets every rename except its own.
 #
 # Signals, randomness and child reaping are libc/POSIX symbols that compile
 # cleanly as C++ on every supported platform, so the test build renames them
