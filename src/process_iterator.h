@@ -121,6 +121,14 @@ struct process {
     char command[CMD_BUFF_SIZE];
 
     /**
+     * @brief Non-zero when command was shortened from a longer argv[0].
+     *
+     * A truncated argv[0] has no reliable basename or full path, so name
+     * lookup must not treat it as a match.
+     */
+    int command_truncated;
+
+    /**
      * @brief Gates for repeated SIGCONT and SIGSTOP failure warnings.
      */
     int cont_warned;

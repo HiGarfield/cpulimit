@@ -175,6 +175,7 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     cmd_len = strlen(buffer);
     if (cmd_len > sizeof(proc->command) - 1) {
         cmd_len = sizeof(proc->command) - 1;
+        proc->command_truncated = 1;
     }
     memcpy(proc->command, buffer, cmd_len);
     /* Terminate explicitly: a full buffer has no copied NUL. */

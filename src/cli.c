@@ -270,7 +270,7 @@ static int reject_init_name_target(const struct cpulimit_cfg *cfg) {
         return 0;
     }
     /* /proc/1/cmdline is NUL-separated; compare only its argv[0] field. */
-    if (process_name_matches_cmd(cfg->exe_name, cmdline) &&
+    if (process_name_matches_cmd(cfg->exe_name, cmdline, 0) &&
         process_name_has_non_init_match(cfg->exe_name) == 0) {
         fprintf(
             stderr,

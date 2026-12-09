@@ -111,18 +111,24 @@ pid_t find_process_by_pid(pid_t pid) {
  *
  * @param process_name Name or absolute path as typed by the operator.
  * @param command argv[0] as reported by the OS.
+ * @param command_truncated Non-zero when command is a truncated argv[0].
  * @return 1 when the two name the same executable, 0 otherwise.
  *
  * An absolute argument is compared in full; any other name by basename.
- * Shared by the finder, the PID-reuse check and cli.c's init-name check so
- * all three agree on what counts as a match.
+ * A truncated command never matches: its tail, and therefore its basename,
+ * is no longer available. Shared by the finder, the PID-reuse check and
+ * cli.c's init-name check so all three agree on what counts as a match.
  */
-int process_name_matches_cmd(const char *process_name, const char *command) {
+int process_name_matches_cmd(const char *process_name, const char *command,
+                             int command_truncated) {
     const char *cmp_name;
     const char *cmd_cmp_name;
     int full_path_cmp;
 
     if (process_name == NULL || command == NULL || process_name[0] == '\0') {
+        return 0;
+    }
+    if (command_truncated) {
         return 0;
     }
     full_path_cmp = process_name[0] == '/';
@@ -168,7 +174,8 @@ int process_name_has_non_init_match(const char *process_name) {
     }
     while (found == 0 && (scan_rc = get_next_process(&iter, proc)) == 0) {
         if (proc->pid != 1 &&
-            process_name_matches_cmd(process_name, proc->command)) {
+            process_name_matches_cmd(process_name, proc->command,
+                                     proc->command_truncated)) {
             found = 1;
         }
     }
@@ -306,7 +313,8 @@ pid_t find_process_by_name(const char *process_name) {
         if (proc->pid == 1) {
             continue;
         }
-        if (process_name_matches_cmd(process_name, proc->command)) {
+        if (process_name_matches_cmd(process_name, proc->command,
+                                     proc->command_truncated)) {
             /* Grow the list: a dropped match cannot be a fallback. */
             if (n_candidates == candidates_cap) {
                 size_t size_max = 0;
@@ -465,8 +473,8 @@ int process_has_other_name(pid_t pid, const char *process_name) {
         return -1;
     }
     scan_rc = get_next_process(&iter, proc);
-    if (scan_rc == 0 &&
-        !process_name_matches_cmd(process_name, proc->command)) {
+    if (scan_rc == 0 && !process_name_matches_cmd(process_name, proc->command,
+                                                  proc->command_truncated)) {
         other_name = 1;
     }
     free(proc);

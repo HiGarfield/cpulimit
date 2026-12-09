@@ -132,6 +132,9 @@ path of the executable on disk:
   buffer is rejected with `comparison name is too long`. Process command
   names are stored truncated to that buffer, so such an argument could
   never match; for a relative name only its basename has to fit.
+- A process whose `argv[0]` had to be truncated is never matched by `-e`,
+  because neither its full path nor its real basename is available to
+  cpulimit.
 
 When several processes match, the topmost ancestor wins; if the matches are
 unrelated, the smaller PID wins. A match cpulimit cannot signal loses to any

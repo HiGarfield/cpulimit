@@ -218,6 +218,9 @@ static int kinfo_proc_to_proc(kvm_t *kvm_descriptor, struct kinfo_proc *kproc,
     if (args == NULL || args[0] == NULL) {
         return classify_kvm_read_error(kvm_descriptor);
     }
+    if (strlen(args[0]) >= (size_t)len_max) {
+        proc->command_truncated = 1;
+    }
     strncpy(proc->command, args[0], (size_t)len_max);
     proc->command[len_max] = '\0';
     if (proc->command[0] == '\0') {

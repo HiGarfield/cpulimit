@@ -11553,6 +11553,10 @@ struct seam_proc {
      * @brief Command (argv[0] or path), used by name-based matching.
      */
     char command[CMD_BUFF_SIZE];
+    /**
+     * @brief Non-zero when command models a truncated argv[0].
+     */
+    int command_truncated;
 };
 
 /**
@@ -12215,6 +12219,69 @@ static void test_process_finder_find_by_name_reports_permission_denied(void) {
     seam_fail_errno = 0;
 
     /* The probe failed with EPERM: the negative PID must survive. */
+    assert(result == -(pid_t)SEAM_TARGET_PID);
+    free(frame);
+}
+
+/**
+ * @brief A truncated argv[0] must never be matched by name
+ */
+static void test_find_by_name_skips_truncated_command(void) {
+    struct seam_proc *frame;
+    pid_t result;
+
+    frame = (struct seam_proc *)malloc(sizeof(*frame));
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+
+    strcpy(frame->command, "/a/truncated/path/match_name");
+    frame->command_truncated = 1;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_fail_call = 1;
+    seam_fail_span = 1;
+    seam_fail_errno = EPERM;
+    test_mute_output();
+    result = find_process_by_name("match_name");
+    test_unmute_output();
+    seam_active = 0;
+    seam_fail_call = 0;
+    seam_fail_errno = 0;
+    assert(result == 0);
+
+    strcpy(frame->command, "/a/truncated/prefix");
+    frame->command_truncated = 1;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_fail_call = 1;
+    seam_fail_span = 1;
+    seam_fail_errno = EPERM;
+    test_mute_output();
+    result = find_process_by_name("/a/truncated/prefix");
+    test_unmute_output();
+    seam_active = 0;
+    seam_fail_call = 0;
+    seam_fail_errno = 0;
+    assert(result == 0);
+
+    strcpy(frame->command, "match_name");
+    frame->command_truncated = 0;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_fail_call = 1;
+    seam_fail_span = 1;
+    seam_fail_errno = EPERM;
+    test_mute_output();
+    result = find_process_by_name("match_name");
+    test_unmute_output();
+    seam_active = 0;
+    seam_fail_call = 0;
+    seam_fail_errno = 0;
     assert(result == -(pid_t)SEAM_TARGET_PID);
     free(frame);
 }
@@ -16550,6 +16617,7 @@ int cpulimit_test_get_next_process(struct process_iterator *iter,
     proc->cpu_time = entry->cpu_time;
     proc->start_time = entry->start_time;
     memcpy(proc->command, entry->command, sizeof(proc->command));
+    proc->command_truncated = entry->command_truncated;
     proc->cpu_usage = -1;
     seam_frame_pos++;
     seam_next_process_served++;
@@ -23698,6 +23766,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_pid);
     RUN_TEST(test_process_finder_find_by_pid_reports_eacces);
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
+    RUN_TEST(test_find_by_name_skips_truncated_command);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);
     RUN_TEST(test_find_by_name_rejects_partial_scan);
     RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);

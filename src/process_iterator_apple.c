@@ -142,12 +142,14 @@ static double platform_time_to_ms(double platform_time) {
  * @param pid PID to query.
  * @param buf Destination buffer.
  * @param bufsize Size of buf, must be positive.
+ * @param truncated Set when argv[0] is longer than the destination buffer.
  * @return 0 on success, -1 when the process should be skipped, or
  *         PROCESS_ITER_ERROR for a resource or I/O failure.
  *
- * @note A long argv[0] is truncated rather than rejected.
+ * @note A long argv[0] is truncated and marked unusable for name matching.
  */
-static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize) {
+static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
+                          int *truncated) {
     int mib[3] = {CTL_KERN, KERN_PROCARGS2},
         mib_argmax[2] = {CTL_KERN, KERN_ARGMAX}, argmax = 0;
     size_t size, payload_size, argv0_len;
@@ -221,6 +223,7 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize) {
     if (argv0_len >= bufsize) {
         /* Truncate a long argv[0] instead of dropping the process. */
         argv0_len = bufsize - 1;
+        *truncated = 1;
     }
     memcpy(buf, sp, argv0_len);
     buf[argv0_len] = '\0';
@@ -248,7 +251,8 @@ static int proc_taskinfo_to_proc(struct proc_taskallinfo *task_info,
     if (!read_cmd) {
         return 0;
     }
-    return get_proc_argv0(proc->pid, proc->command, sizeof(proc->command));
+    return get_proc_argv0(proc->pid, proc->command, sizeof(proc->command),
+                          &proc->command_truncated);
 }
 
 /**
