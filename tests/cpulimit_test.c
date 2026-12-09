@@ -3482,6 +3482,7 @@ static void test_process_iterator_hard_read_error(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc;
     size_t total = 0;
     char *capture;
+    const char *assert_hit;
 
     assert_rc = pipe(err_pipe);
     assert(assert_rc == 0);
@@ -3560,7 +3561,8 @@ static void test_process_iterator_hard_read_error(void) {
     assert(exited);
     exit_code = WEXITSTATUS(status);
     assert(exit_code == EXIT_SUCCESS);
-    assert(strstr(capture, "read /proc stat:") != NULL);
+    assert_hit = strstr(capture, "read /proc stat:");
+    assert(assert_hit != NULL);
     free(capture);
 }
 #endif
@@ -20426,7 +20428,8 @@ test_process_set_keeps_stopped_record_when_identity_unreadable(void) {
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = 4248;
     const double base = 1000.0;
-    int assert_rc, stop_before, stop_after, cont_before, cont_after, members;
+    int assert_rc, stop_before, stop_after, stop_later;
+    int cont_before, cont_after, members;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -20462,9 +20465,9 @@ test_process_set_keeps_stopped_record_when_identity_unreadable(void) {
     seam_start_time_idx = 0;
     seam_start_time_count = 0;
     process_set_send_signal(&proc_set, SIGSTOP, 0);
-    assert(stop_after == seam_count_signals(seam_signals,
-                                            (int)seam_signal_count, child,
-                                            SIGSTOP));
+    stop_later = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGSTOP);
+    assert(stop_after == stop_later);
 
     /* The member leaves the group; its record must still resume it. */
     seam_repeat_last = 0;
@@ -22220,10 +22223,12 @@ static void test_util_syscall_wrappers(void) {
     pid_t child, waited;
     void *block;
     int status, assert_rc;
+    long random_value;
 
     assert_rc = cpulimit_test_kill(getpid(), 0);
     assert(assert_rc == 0);
-    assert(cpulimit_test_random() >= 0);
+    random_value = cpulimit_test_random();
+    assert(random_value >= 0);
     block = cpulimit_test_allocate(8);
     assert(block != NULL);
     free(block);
