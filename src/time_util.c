@@ -191,15 +191,18 @@ int sleep_timespec(const struct timespec *duration) {
 /**
  * @brief Calculate the elapsed time between two timestamps in milliseconds.
  *
- * @param later More recent timestamp.
- * @param earlier Older timestamp.
- * @return later - earlier in milliseconds.
+ * @param later More recent timestamp, or NULL for no elapsed time.
+ * @param earlier Older timestamp, or NULL for no elapsed time.
+ * @return later - earlier in milliseconds, or 0.0 when either pointer is NULL.
  *
  * Uses difftime() for the seconds part to avoid overflowing time_t.
  */
 
 double timediff_in_ms(const struct timespec *later,
                       const struct timespec *earlier) {
+    if (later == NULL || earlier == NULL) {
+        return 0.0;
+    }
     return difftime(later->tv_sec, earlier->tv_sec) * 1e3 +
            ((double)later->tv_nsec - (double)earlier->tv_nsec) / 1e6;
 }

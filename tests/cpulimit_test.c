@@ -660,6 +660,13 @@ static void test_time_util_timediff_in_ms(void) {
     later.tv_nsec = 999000L; /* 0.999 ms */
     diff_ms = timediff_in_ms(&later, &earlier);
     assert(diff_ms >= 0.998 && diff_ms <= 1.0);
+
+    diff_ms = timediff_in_ms(NULL, &earlier);
+    assert(diff_ms == 0.0);
+    diff_ms = timediff_in_ms(&later, NULL);
+    assert(diff_ms == 0.0);
+    diff_ms = timediff_in_ms(NULL, NULL);
+    assert(diff_ms == 0.0);
 }
 
 #if defined(__APPLE__)
