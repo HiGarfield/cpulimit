@@ -192,6 +192,7 @@ message(STATUS "Running clang-tidy on src/ ...")
 execute_process(
     COMMAND
         "${CLANG_TIDY_EXECUTABLE}"
+        --warnings-as-errors=*
         ${_ct_extra}
         -p "${_ct_db_dir}"
         ${_src_files}

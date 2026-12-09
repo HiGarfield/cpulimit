@@ -87,7 +87,7 @@ CPPCHECK_OPTS += --check-level=exhaustive
 endif
 
 # clang-tidy options
-CLANG_TIDY_OPTS :=
+CLANG_TIDY_OPTS := --warnings-as-errors=*
 ifeq ($(UNAME),Darwin)
 MACOS_SDK := $(shell xcrun --show-sdk-path 2>/dev/null || true)
 ifneq ($(MACOS_SDK),)
