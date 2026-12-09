@@ -80,8 +80,8 @@ void nsec_to_timespec(double nsec, struct timespec *result_ts) {
         errno = EINVAL;
         return;
     }
-    if (nsec != nsec || nsec > NSEC_TO_TIMESPEC_MAX_SEC * 1e9 ||
-        nsec < -NSEC_TO_TIMESPEC_MAX_SEC * 1e9) {
+    if (!(nsec <= NSEC_TO_TIMESPEC_MAX_SEC * 1e9 &&
+          nsec >= -NSEC_TO_TIMESPEC_MAX_SEC * 1e9)) {
         result_ts->tv_sec = 0;
         result_ts->tv_nsec = 0;
         errno = EINVAL;
