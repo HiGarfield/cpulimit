@@ -283,11 +283,11 @@ and knobs they link to in `tests/cpulimit_test.c`.
   translation unit MUST still compile as C89 and every later C standard and
   as C++98 and every later C++ standard, without warnings or errors. A
   rename that only survives a C compile is not acceptable.
-- A seam MUST NOT rename a libc or POSIX symbol that a system header also
-  names in C++ mode. `<stdlib.h>` reaches `<cstdlib>`, whose
-  `using ::malloc;` the rename would land on, so `-Dmalloc=...` fails on
-  every C++ compiler; hook the project call that performs the allocation
-  instead, because an allocator rename cannot be made portable.
+- libc and POSIX symbols MAY be renamed by seams only in the build files
+  under `tests/`, and only when the renamed translation units compile
+  without warnings or errors in every required C and C++ mode. The test
+  replacement MUST have the exact signature of the renamed symbol. Neither
+  the rename nor its rationale MAY appear under `src/`.
 - A seam MUST NOT appear in any `.c` or `.h` file under `src/`: no
   conditional compilation for a test build, no macro redirecting a call to
   a test replacement, and no comment or guard whose reason is a test
