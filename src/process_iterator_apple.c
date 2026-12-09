@@ -315,30 +315,6 @@ pid_t getppid_of(pid_t pid) {
 }
 
 /**
- * @brief Report whether a process is currently stopped.
- *
- * @param pid PID to query.
- * @return 1 when stopped, 0 when running, gone or unreadable.
- *
- * @note Read-only: sends no signal and starts no scan.
- */
-/* cppcheck-suppress unusedFunction */
-int process_is_stopped(pid_t pid) {
-    struct proc_taskallinfo *task_info;
-    int stopped = 0;
-
-    task_info = (struct proc_taskallinfo *)malloc(sizeof(*task_info));
-    if (task_info == NULL) {
-        return 0;
-    }
-    if (get_proc_taskinfo(pid, task_info) == 0) {
-        stopped = (task_info->pbsd.pbi_status == SSTOP);
-    }
-    free(task_info);
-    return stopped;
-}
-
-/**
  * @brief Read one process's parent for is_child_of_via().
  *
  * @param context Unused.

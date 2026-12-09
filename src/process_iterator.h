@@ -405,16 +405,6 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter);
  */
 double get_process_start_time(pid_t pid);
 
-/**
- * @brief Report whether a process is currently stopped.
- *
- * @param pid PID to query.
- * @return 1 when stopped, 0 when running, gone or unreadable.
- *
- * @note Read-only: sends no signal and starts no scan.
- */
-int process_is_stopped(pid_t pid);
-
 #ifdef __cplusplus
 }
 #endif

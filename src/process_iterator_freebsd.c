@@ -298,36 +298,6 @@ pid_t getppid_of(pid_t pid) {
 }
 
 /**
- * @brief Report whether a process is currently stopped.
- *
- * @param pid PID to query.
- * @return 1 when stopped, 0 when running, gone or unreadable.
- *
- * @note Read-only: sends no signal and starts no scan.
- */
-/* cppcheck-suppress unusedFunction */
-int process_is_stopped(pid_t pid) {
-    int count = 0;
-    int stopped = 0;
-    kvm_t *kvm_descriptor;
-    const struct kinfo_proc *kproc;
-
-    if (pid <= 0) {
-        return 0;
-    }
-    kvm_descriptor = open_kvm();
-    if (kvm_descriptor == NULL) {
-        return 0;
-    }
-    kproc = kvm_getprocs(kvm_descriptor, KERN_PROC_PID, pid, &count);
-    if (kproc != NULL && count > 0) {
-        stopped = (kproc->ki_stat == SSTOP);
-    }
-    (void)kvm_close(kvm_descriptor);
-    return stopped;
-}
-
-/**
  * @brief Read one process's parent through the walk's kvm descriptor.
  *
  * @param context Open kvm descriptor.

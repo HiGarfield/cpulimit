@@ -226,42 +226,6 @@ pid_t getppid_of(pid_t pid) {
 }
 
 /**
- * @brief Report whether a process is currently stopped.
- *
- * @param pid PID to query.
- * @return 1 when stopped, 0 when running, gone or unreadable.
- *
- * @note Read-only: sends no signal and starts no scan.
- */
-/* cppcheck-suppress unusedFunction */
-int process_is_stopped(pid_t pid) {
-    char statfile[64];
-    char *buffer;
-    const char *p;
-    char state;
-
-    if (snprintf(statfile, sizeof(statfile), "/proc/%ld/stat", (long)pid) >=
-        (int)sizeof(statfile)) {
-        return 0;
-    }
-    buffer = read_file_contents(statfile);
-    if (buffer == NULL) {
-        return 0;
-    }
-    p = strrchr(buffer, ')');
-    if (p == NULL) {
-        free(buffer);
-        return 0;
-    }
-    if (sscanf(p + 1, " %c", &state) != 1 || !isalpha((unsigned char)state)) {
-        free(buffer);
-        return 0;
-    }
-    free(buffer);
-    return state == 'T' || state == 't';
-}
-
-/**
  * @brief Read one process's parent for is_child_of_via().
  *
  * @param context Unused.
