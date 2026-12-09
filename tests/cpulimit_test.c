@@ -12002,7 +12002,7 @@ int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
                                 unsigned int prior_scan_failures);
 pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options);
-void *cpulimit_test_malloc(size_t size);
+void *cpulimit_test_allocate(size_t size);
 
 /*
  * Replacements referenced by the sources compiled into this test binary.
@@ -12045,10 +12045,8 @@ struct list_node *cpulimit_test_add_list_elem(struct list *lst, void *elem);
  *
  * Fails the next call rather than the Nth, so a test does not have to know
  * how many came before the one it wants starved. Only process_set.c is
- * compiled with the rename, and only its add_list_elem() call is renamed --
- * malloc() itself is not, because a C++ build reaches <cstdlib> through
- * <stdlib.h> and the rename would land on its "using ::malloc" too. Every
- * other allocation stays real.
+ * compiled with the rename, and only its add_list_elem() call is renamed;
+ * every other allocation stays real.
  */
 static int seam_list_elem_fails_next = 0;
 static int seam_list_elem_call_count = 0;
@@ -16310,18 +16308,18 @@ double cpulimit_test_get_process_start_time(pid_t pid) {
 }
 
 /**
- * @brief Replacement for malloc(), for child_exec.c only
+ * @brief Replacement for cpulimit_allocate(), for child_exec.c only
  *
  * @param size Number of bytes to allocate.
  * @return NULL when scripted to fail, otherwise a real allocation.
  */
 /* cppcheck-suppress unusedFunction */
-void *cpulimit_test_malloc(size_t size) {
+void *cpulimit_test_allocate(size_t size) {
     if (seam_malloc_fails) {
         seam_malloc_fails = 0;
         return NULL;
     }
-    return malloc(size);
+    return cpulimit_allocate(size);
 }
 
 /**
@@ -22226,7 +22224,7 @@ static void test_util_syscall_wrappers(void) {
     assert_rc = cpulimit_test_kill(getpid(), 0);
     assert(assert_rc == 0);
     assert(cpulimit_test_random() >= 0);
-    block = cpulimit_test_malloc(8);
+    block = cpulimit_test_allocate(8);
     assert(block != NULL);
     free(block);
 

@@ -46,6 +46,10 @@
 /* One report per message keeps one allocation site from hiding another. */
 static char last_allocation_failure[ALLOCATION_DIAGNOSTIC_KEY_SIZE];
 
+void *cpulimit_allocate(size_t size) {
+    return malloc(size);
+}
+
 void report_allocation_failure(const char *message) {
     if (message == NULL || message[0] == '\0') {
         return;

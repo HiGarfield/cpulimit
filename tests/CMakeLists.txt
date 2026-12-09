@@ -46,13 +46,15 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #   - limit_process.c defines limit_process()
 # so each of the three groups below gets every rename except its own.
 #
-# Signals, randomness, child reaping and allocation are renamed only in the
-# translation units compiled into this test binary; production src/ has no
-# seam awareness. The load average is reached through cpulimit_getloadavg(),
-# the project's
-# own wrapper around the BSD/GNU getloadavg(), so it is renamed as a group
-# of its own: renaming the libc name would instead fight the fallback that
-# provides it on uClibc < 1.0.42.
+# Signals, randomness and child reaping are libc/POSIX symbols that compile
+# cleanly as C++ on every supported platform, so the test build renames them
+# directly in the translation units that call them. Allocation is reached
+# through cpulimit_allocate(), a project entry point, because the libc malloc
+# name cannot be macro-renamed under libstdc++ C++ mode. The load average is
+# reached through cpulimit_getloadavg(), the project's own wrapper around
+# BSD/GNU getloadavg(), so it is renamed as a group of its own: renaming the
+# libc name would instead fight the fallback that provides it on uClibc
+# < 1.0.42.
 
 set(CPULIMIT_TEST_SEAM_ALL
     kill=cpulimit_test_kill
@@ -63,7 +65,7 @@ set(CPULIMIT_TEST_SEAM_LOADAVG
     cpulimit_getloadavg=cpulimit_test_getloadavg)
 
 set(CPULIMIT_TEST_SEAM_MALLOC
-    malloc=cpulimit_test_malloc)
+    cpulimit_allocate=cpulimit_test_allocate)
 
 set(CPULIMIT_TEST_SEAM_TIME_ITER
     get_current_time=cpulimit_test_get_current_time
@@ -102,12 +104,11 @@ set(CPULIMIT_TEST_SEAM_UPDATE_DEFINERS
 set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/process_iterator_common.c)
 
-# util.c defines cpulimit_getloadavg() and the syscall wrappers, so it must
-# keep all of those real names.
+# util.c defines cpulimit_getloadavg(), so it keeps its real name.
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
-# util.c defines cpulimit_malloc(); only callers rename the project wrapper.
+# util.c defines cpulimit_allocate(); only its caller renames it.
 set(CPULIMIT_TEST_SEAM_MALLOC_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/child_exec.c)
 
@@ -161,11 +162,9 @@ set(CPULIMIT_TEST_SEAM_LIMIT_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_STARTTIME})
 # process_set.c additionally gets add_list_elem() renamed, so a test can starve
 # one list element without guessing which call it is: the switch below fails the
-# very next one. malloc() itself is deliberately NOT renamed: a C++ build
-# reaches <cstdlib> through <stdlib.h>, and the rename would land on its
-# "using ::malloc;" as well, which no C++ compiler accepts. add_list_elem() is
-# a project symbol no system header names, so the seam compiles as C and as
-# C++ alike. Only this file is renamed, so every other allocation stays real.
+# very next one. add_list_elem() is a project symbol no system header names, so
+# the rename compiles as C and as C++ alike. Only this file is renamed, so
+# every other allocation stays real.
 set(CPULIMIT_TEST_SEAM_UPDATE_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_ALL}
     ${CPULIMIT_TEST_SEAM_LOADAVG}
