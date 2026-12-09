@@ -96,7 +96,7 @@ pid_t find_process_by_pid(pid_t pid) {
     if (pid <= 0 || pid == 1) {
         return 0;
     }
-    if (cpulimit_kill(pid, 0) == 0) {
+    if (kill(pid, 0) == 0) {
         return pid;
     }
     /* EACCES and EPERM both mean the process exists but is out of reach. */

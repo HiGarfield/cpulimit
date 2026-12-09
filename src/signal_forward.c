@@ -52,11 +52,11 @@ void signal_command(pid_t child_pid, int sig, int verbose) {
     if (child_pid <= 1) {
         return;
     }
-    group_delivered = (cpulimit_kill(-child_pid, sig) == 0);
+    group_delivered = (kill(-child_pid, sig) == 0);
     if (group_delivered && getpgid(child_pid) == child_pid) {
         return;
     }
-    if (cpulimit_kill(child_pid, sig) != 0 && errno != ESRCH) {
+    if (kill(child_pid, sig) != 0 && errno != ESRCH) {
         int err = errno;
         if (verbose) {
             fprintf(stderr, "kill(%ld, %d) failed: %s\n", (long)child_pid, sig,

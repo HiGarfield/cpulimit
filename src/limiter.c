@@ -284,7 +284,7 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                     "Process %ld identity not confirmed; not resuming it\n",
                     (long)found_pid);
         }
-    } else if (cpulimit_kill(found_pid, SIGCONT) != 0 && errno != ESRCH) {
+    } else if (kill(found_pid, SIGCONT) != 0 && errno != ESRCH) {
         int err = errno;
         if (cfg->verbose) {
             fprintf(stderr, "kill(%ld, SIGCONT) failed: %s\n", (long)found_pid,

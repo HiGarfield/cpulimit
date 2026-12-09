@@ -30,7 +30,6 @@
 extern "C" {
 #endif
 
-#include <stddef.h>
 #include <sys/param.h>
 #include <sys/types.h>
 
@@ -77,48 +76,6 @@ extern "C" {
 #define CLAMP(x, low, high)                                                    \
     ((x) < (low) ? (low) : ((x) > (high) ? (high) : (x)))
 #endif
-
-/**
- * @brief Allocate memory through the project seam point.
- *
- * @param size Number of bytes to allocate.
- * @return The allocated block, or NULL on failure.
- *
- * @note Tests replace this project function, never the libc malloc symbol.
- */
-void *cpulimit_malloc(size_t size);
-
-/**
- * @brief Send a POSIX signal through the project seam point.
- *
- * @param pid Target PID or process group.
- * @param sig Signal number.
- * @return 0 on success, -1 with errno set on failure.
- *
- * @note Tests replace this project function, never the libc kill() symbol.
- */
-int cpulimit_kill(pid_t pid, int sig);
-
-/**
- * @brief Draw a pseudo-random value through the project seam point.
- *
- * @return A non-negative long in the platform random() range.
- *
- * @note Tests replace this project function, never the libc random() symbol.
- */
-long cpulimit_random(void);
-
-/**
- * @brief Wait for one child through the project seam point.
- *
- * @param pid Child PID, or -1 for any child.
- * @param status Status buffer, or NULL.
- * @param options waitpid() options.
- * @return Child PID on success, -1 with errno set on failure.
- *
- * @note Tests replace this project function, never the libc waitpid() symbol.
- */
-pid_t cpulimit_waitpid(pid_t pid, int *status, int options);
 
 /**
  * @brief Raise the scheduling priority of the current process.

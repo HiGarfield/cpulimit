@@ -60,9 +60,9 @@
 static void kill_and_reap_child(pid_t child_pid) {
     pid_t wait_result;
 
-    cpulimit_kill(child_pid, SIGKILL);
+    kill(child_pid, SIGKILL);
     do {
-        wait_result = cpulimit_waitpid(child_pid, NULL, 0);
+        wait_result = waitpid(child_pid, NULL, 0);
     } while (wait_result == -1 && errno == EINTR);
     if (wait_result == -1) {
         perror("waitpid");

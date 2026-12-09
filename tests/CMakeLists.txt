@@ -46,24 +46,24 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #   - limit_process.c defines limit_process()
 # so each of the three groups below gets every rename except its own.
 #
-# Signals, randomness and child reaping are reached through project wrappers
-# in util.c. Renaming those project names keeps the seam valid in C++ mode:
-# system headers also declare the libc names, which must never be renamed.
-# The load average is reached through cpulimit_getloadavg(), the project's
+# Signals, randomness, child reaping and allocation are renamed only in the
+# translation units compiled into this test binary; production src/ has no
+# seam awareness. The load average is reached through cpulimit_getloadavg(),
+# the project's
 # own wrapper around the BSD/GNU getloadavg(), so it is renamed as a group
 # of its own: renaming the libc name would instead fight the fallback that
 # provides it on uClibc < 1.0.42.
 
 set(CPULIMIT_TEST_SEAM_ALL
-    cpulimit_kill=cpulimit_test_kill
-    cpulimit_random=cpulimit_test_random
-    cpulimit_waitpid=cpulimit_test_waitpid)
+    kill=cpulimit_test_kill
+    random=cpulimit_test_random
+    waitpid=cpulimit_test_waitpid)
 
 set(CPULIMIT_TEST_SEAM_LOADAVG
     cpulimit_getloadavg=cpulimit_test_getloadavg)
 
 set(CPULIMIT_TEST_SEAM_MALLOC
-    cpulimit_malloc=cpulimit_test_malloc)
+    malloc=cpulimit_test_malloc)
 
 set(CPULIMIT_TEST_SEAM_TIME_ITER
     get_current_time=cpulimit_test_get_current_time

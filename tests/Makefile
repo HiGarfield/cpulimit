@@ -50,21 +50,21 @@ busy multi_process_busy: %: %.o $(LOAD_OBJS)
 # sources of non-determinism by renaming those entry points at compile
 # time. cpulimit_test.c itself is left alone so it keeps calling the real
 # implementations and can forward to them while the seam is inactive. The
-# seam renames project wrappers in src/util.c, never libc names, so the
-# renamed translation units still compile as C++.
+# renames are applied only to translation units compiled into this test
+# binary; production src/ has no seam awareness.
 #
 # A file that DEFINES a renamed entry point must not have that rename
 # applied, or its own definition would be renamed too and collide with the
 # test's replacement. Every source therefore receives all renames except
 # the ones it defines; the lists below are the definers.
 #
-SEAM_ALL_FLAGS := -Dcpulimit_kill=cpulimit_test_kill \
-	-Dcpulimit_random=cpulimit_test_random \
-	-Dcpulimit_waitpid=cpulimit_test_waitpid
+SEAM_ALL_FLAGS := -Dkill=cpulimit_test_kill \
+	-Drandom=cpulimit_test_random \
+	-Dwaitpid=cpulimit_test_waitpid
 # The load average is reached through the project's own wrapper, not the libc
 # getloadavg(), so that the uClibc < 1.0.42 fallback stays a plain definition.
 SEAM_LOADAVG_FLAGS := -Dcpulimit_getloadavg=cpulimit_test_getloadavg
-SEAM_MALLOC_FLAGS := -Dcpulimit_malloc=cpulimit_test_malloc
+SEAM_MALLOC_FLAGS := -Dmalloc=cpulimit_test_malloc
 SEAM_TIME_ITER_FLAGS := -Dget_current_time=cpulimit_test_get_current_time \
 	-Dsleep_timespec=cpulimit_test_sleep_timespec \
 	-Dinit_process_iterator=cpulimit_test_init_process_iterator \
@@ -75,10 +75,8 @@ SEAM_UPDATE_FLAGS := -Dupdate_process_set=cpulimit_test_update_process_set
 SEAM_STARTTIME_FLAGS := -Dget_process_start_time=cpulimit_test_get_process_start_time
 # Applied to process_set.c alone, so a test can starve one list element without
 # guessing which call it is. Everywhere else allocation stays real.
-# Not malloc itself: a C++ build reaches <cstdlib> through <stdlib.h>, and the
-# rename would land on its "using ::malloc" as well, which no C++ compiler
-# accepts. add_list_elem() is a project symbol no system header names, so the
-# seam compiles as C and as C++ alike.
+# add_list_elem() is a project symbol no system header names, so the rename
+# compiles as C and as C++ alike.
 SEAM_LIST_ELEM_FLAGS := -Dadd_list_elem=cpulimit_test_add_list_elem
 
 # Everything under src/ except the entry point.

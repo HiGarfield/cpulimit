@@ -16310,7 +16310,7 @@ double cpulimit_test_get_process_start_time(pid_t pid) {
 }
 
 /**
- * @brief Replacement for cpulimit_malloc(), for child_exec.c only
+ * @brief Replacement for malloc(), for child_exec.c only
  *
  * @param size Number of bytes to allocate.
  * @return NULL when scripted to fail, otherwise a real allocation.
@@ -16321,7 +16321,7 @@ void *cpulimit_test_malloc(size_t size) {
         seam_malloc_fails = 0;
         return NULL;
     }
-    return cpulimit_malloc(size);
+    return malloc(size);
 }
 
 /**
@@ -22213,26 +22213,29 @@ static void test_allocation_failure_reports_once_per_streak(void) {
 }
 
 /**
- * @brief Project syscall wrappers must forward to the real operations
+ * @brief Test replacements must forward to the real operations
  *
- * @note Tests hook the project wrappers instead of libc names so the seam
- *       stays valid in C++ mode. This covers the real implementation when
- *       the seam is inactive.
+ * @note The build files rename libc calls only in test-built translation
+ *       units. This covers the forwarding path when the seam is inactive.
  */
 static void test_util_syscall_wrappers(void) {
     pid_t child, waited;
+    void *block;
     int status, assert_rc;
 
-    assert_rc = cpulimit_kill(getpid(), 0);
+    assert_rc = cpulimit_test_kill(getpid(), 0);
     assert(assert_rc == 0);
-    assert(cpulimit_random() >= 0);
+    assert(cpulimit_test_random() >= 0);
+    block = cpulimit_test_malloc(8);
+    assert(block != NULL);
+    free(block);
 
     child = fork();
     assert(child >= 0);
     if (child == 0) {
         _exit(0);
     }
-    waited = cpulimit_waitpid(child, &status, 0);
+    waited = cpulimit_test_waitpid(child, &status, 0);
     assert(waited == child);
 }
 
