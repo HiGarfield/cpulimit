@@ -97,7 +97,8 @@ SEAM_UPDATE_SRC := $(SRC)/process_set.c
 SEAM_STARTTIME_SRC := $(SRC)/process_iterator_common.c
 SEAM_LIST_ELEM_SRC := $(SRC)/process_set.c
 SEAM_LOADAVG_SRC := $(SRC)/util.c
-SEAM_MALLOC_SRC := $(SRC)/child_exec.c
+# util.c also receives the malloc rename while keeping its own getloadavg().
+SEAM_MALLOC_SRC := $(SRC)/child_exec.c $(SRC)/util.c
 
 SEAM_OBJS := $(SEAM_SRC:$(SRC)/%.c=%.o)
 

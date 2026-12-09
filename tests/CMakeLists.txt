@@ -109,7 +109,9 @@ set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
-# child_exec.c calls malloc(); it receives the rename and the forced header.
+# child_exec.c is the malloc group's source. util.c also receives the malloc
+# rename through LOADAVG_DEFINITIONS, because it defines cpulimit_getloadavg()
+# and cannot join this group without losing that rename exception.
 set(CPULIMIT_TEST_SEAM_MALLOC_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/child_exec.c)
 
@@ -184,7 +186,8 @@ set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_TIME_ITER}
     ${CPULIMIT_TEST_SEAM_LIMIT}
     ${CPULIMIT_TEST_SEAM_UPDATE}
-    ${CPULIMIT_TEST_SEAM_STARTTIME})
+    ${CPULIMIT_TEST_SEAM_STARTTIME}
+    ${CPULIMIT_TEST_SEAM_MALLOC})
 
 foreach(_seam_group IN ITEMS PLAIN TIME_ITER LIMIT UPDATE STARTTIME LOADAVG MALLOC)
     string(TOLOWER "${_seam_group}" _seam_group_lower)

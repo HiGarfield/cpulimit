@@ -22409,6 +22409,69 @@ static void test_allocation_failure_streak_keeps_long_messages(void) {
 }
 
 /**
+ * @brief A failed diagnostic-key allocation must still report each failure
+ */
+static void test_allocation_failure_reports_when_key_allocation_fails(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, count = 0;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    char *walk;
+    const char *message = "Memory allocation failed for a diagnostic key";
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result;
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        clear_allocation_failure_streak(message);
+        seam_malloc_fails = 1;
+        report_allocation_failure(message);
+        seam_malloc_fails = 1;
+        report_allocation_failure(message);
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+    capture = (char *)malloc(512);
+    assert(capture != NULL);
+    while (total < 511) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 511 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+    for (walk = capture; *walk != '\0'; walk++) {
+        if (*walk == '\n') {
+            count++;
+        }
+    }
+    assert(count == 2);
+    free(capture);
+}
+
+/**
  * @brief Run the UTIL MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -22428,6 +22491,7 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_syscall_wrappers);
     RUN_TEST(test_allocation_failure_reports_once_per_streak);
     RUN_TEST(test_allocation_failure_streak_keeps_long_messages);
+    RUN_TEST(test_allocation_failure_reports_when_key_allocation_fails);
 #if defined(__linux__)
     RUN_TEST(test_util_read_file_contents);
     RUN_TEST(test_util_read_file_contents_errno);
