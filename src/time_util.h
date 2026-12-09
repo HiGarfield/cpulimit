@@ -49,7 +49,8 @@ void check_y2038(void);
  * @param result_ts Structure to populate.
  *
  * Keeps tv_nsec in [0, 999999999] even when floating-point rounding shifts
- * the split, by adjusting tv_sec with it.
+ * the split, by adjusting tv_sec with it. A NULL result or a non-finite or
+ * out-of-range nsec leaves a zero timespec and sets errno to EINVAL.
  */
 void nsec_to_timespec(double nsec, struct timespec *result_ts);
 

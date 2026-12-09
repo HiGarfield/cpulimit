@@ -465,6 +465,46 @@ static void test_time_util_nsec_to_timespec(void) {
 }
 
 /**
+ * @brief nsec_to_timespec() must reject inputs that cannot be represented
+ */
+static void test_time_util_nsec_to_timespec_rejects_extremes(void) {
+    struct timespec result_ts;
+    volatile double zero = 0.0;
+    double nan_value, inf_value;
+
+    nan_value = zero / zero;
+    inf_value = 1.0 / zero;
+
+    errno = 0;
+    nsec_to_timespec(nan_value, &result_ts);
+    assert(errno == EINVAL);
+    assert(result_ts.tv_sec == 0);
+    assert(result_ts.tv_nsec == 0);
+
+    errno = 0;
+    nsec_to_timespec(inf_value, &result_ts);
+    assert(errno == EINVAL);
+    assert(result_ts.tv_sec == 0);
+    assert(result_ts.tv_nsec == 0);
+
+    errno = 0;
+    nsec_to_timespec(1e300, &result_ts);
+    assert(errno == EINVAL);
+    assert(result_ts.tv_sec == 0);
+    assert(result_ts.tv_nsec == 0);
+
+    errno = 0;
+    nsec_to_timespec(-1e300, &result_ts);
+    assert(errno == EINVAL);
+    assert(result_ts.tv_sec == 0);
+    assert(result_ts.tv_nsec == 0);
+
+    errno = 0;
+    nsec_to_timespec(1.0, NULL);
+    assert(errno == EINVAL);
+}
+
+/**
  * @brief Test get_current_time function
  *
  * @note Tests time retrieval and monotonicity
@@ -22131,6 +22171,7 @@ static void test_clock_error_reaps_child_ignoring_term(void) {
 static void run_time_util_module_tests(void) {
     printf("\n=== TIME_UTIL MODULE TESTS ===\n");
     RUN_TEST(test_time_util_nsec_to_timespec);
+    RUN_TEST(test_time_util_nsec_to_timespec_rejects_extremes);
     RUN_TEST(test_time_util_get_current_time);
     RUN_TEST(test_time_util_get_current_time_rejects_null);
     RUN_TEST(test_time_util_sleep_timespec);

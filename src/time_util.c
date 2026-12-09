@@ -57,15 +57,36 @@ void check_y2038(void) {
 }
 
 /**
+ * @def NSEC_TO_TIMESPEC_MAX_SEC
+ * @brief Largest whole-second magnitude accepted by nsec_to_timespec().
+ *
+ * The bound fits every supported time_t, including 32-bit time_t, while
+ * leaving one second of headroom for rounding during normalisation.
+ */
+#define NSEC_TO_TIMESPEC_MAX_SEC 2147483646.0
+
+/**
  * @brief Convert nanoseconds to a timespec structure.
  *
  * @param nsec Number of nanoseconds, possibly above one billion.
  * @param result_ts Structure to populate.
  *
  * Keeps tv_nsec in [0, 999999999] even when floating-point rounding shifts
- * the split, by adjusting tv_sec with it.
+ * the split, by adjusting tv_sec with it. A NULL result or a non-finite or
+ * out-of-range nsec leaves a zero timespec and sets errno to EINVAL.
  */
 void nsec_to_timespec(double nsec, struct timespec *result_ts) {
+    if (result_ts == NULL) {
+        errno = EINVAL;
+        return;
+    }
+    if (nsec != nsec || nsec > NSEC_TO_TIMESPEC_MAX_SEC * 1e9 ||
+        nsec < -NSEC_TO_TIMESPEC_MAX_SEC * 1e9) {
+        result_ts->tv_sec = 0;
+        result_ts->tv_nsec = 0;
+        errno = EINVAL;
+        return;
+    }
     result_ts->tv_sec = (time_t)(nsec / 1e9);
     result_ts->tv_nsec = (long)(nsec - (double)result_ts->tv_sec * 1e9);
     /* Correct tv_sec when rounding pushes tv_nsec out of range. */
