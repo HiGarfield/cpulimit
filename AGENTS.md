@@ -253,6 +253,12 @@ be altered, simplified, or "modernized" under any circumstances:
   refactored or split to reduce frame usage.
 - A single object allocated on the stack MUST NOT exceed 256 bytes; objects
   larger than this limit MUST be allocated on the heap instead.
+- Large arrays and large objects MUST NOT use global or static storage;
+  they MUST be dynamically allocated. For this rule, an object is large when
+  its size exceeds the 256-byte single-object limit above.
+- Code written solely for testing MUST NOT appear under `src/`. Test support
+  code MUST live under `tests/` and MUST reach production code only through
+  the per-translation-unit build-time renames defined there.
 
 ## Signals and Concurrency
 
