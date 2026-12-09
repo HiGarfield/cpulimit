@@ -26,7 +26,7 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #
 # The race tests in cpulimit_test.c must not depend on scheduling luck, so
 # they replace the sources of non-determinism: the monotonic clock and the
-# sleeps driven by it, the process iterator, the project syscall wrappers
+# sleeps driven by it, the process iterator, the renamed libc/POSIX calls
 # (signals, duty-cycle jitter and child reaping) and cpulimit_getloadavg().
 #
 # The replacements are reached by renaming those entry points at compile
