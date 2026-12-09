@@ -578,6 +578,11 @@ static void test_time_util_sleep_timespec(void) {
     ret = sleep_timespec(&zero_sleep);
     /* 0 on success; -1 only if interrupted (EINTR) */
     assert(ret == 0 || ret == -1);
+
+    errno = 0;
+    ret = sleep_timespec(NULL);
+    assert(ret == -1);
+    assert(errno == EINVAL);
 }
 
 /**

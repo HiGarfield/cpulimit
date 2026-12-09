@@ -155,7 +155,7 @@ int get_current_time(struct timespec *result_ts) {
 /**
  * @brief Sleep for a specified duration.
  *
- * @param duration Sleep duration.
+ * @param duration Sleep duration; NULL sets errno to EINVAL and returns -1.
  * @return 0 on success, -1 on error with errno set.
  *
  * Uses clock_nanosleep() with CLOCK_MONOTONIC where available and falls
@@ -164,6 +164,10 @@ int get_current_time(struct timespec *result_ts) {
  * EINTR and the remainder is deliberately not resumed.
  */
 int sleep_timespec(const struct timespec *duration) {
+    if (duration == NULL) {
+        errno = EINVAL;
+        return -1;
+    }
 #if defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L &&                  \
     defined(_POSIX_CLOCK_SELECTION) && _POSIX_CLOCK_SELECTION > 0 &&           \
     defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0 && defined(CLOCK_MONOTONIC) && \
