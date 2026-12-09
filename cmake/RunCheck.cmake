@@ -143,6 +143,7 @@ set(_cppcheck_common
     --suppress=ConfigurationNotChecked
     --suppress=unmatchedSuppression
     --suppress=checkersReport
+    --error-exitcode=1
     --inline-suppr
 )
 

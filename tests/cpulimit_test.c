@@ -469,11 +469,12 @@ static void test_time_util_nsec_to_timespec(void) {
  */
 static void test_time_util_nsec_to_timespec_rejects_extremes(void) {
     struct timespec result_ts;
-    volatile double zero = 0.0;
+    volatile double zero_num = 0.0;
+    volatile double zero_den = 0.0;
     double nan_value, inf_value;
 
-    nan_value = zero / zero;
-    inf_value = 1.0 / zero;
+    nan_value = zero_num / zero_den;
+    inf_value = 1.0 / zero_den;
 
     errno = 0;
     nsec_to_timespec(nan_value, &result_ts);
