@@ -169,6 +169,12 @@ int get_current_time(struct timespec *result_ts) {
  * EINTR and the remainder is deliberately not resumed.
  */
 int sleep_timespec(const struct timespec *duration) {
+#if defined(_POSIX_C_SOURCE) && _POSIX_C_SOURCE >= 200112L &&                  \
+    defined(_POSIX_CLOCK_SELECTION) && _POSIX_CLOCK_SELECTION > 0 &&           \
+    defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0 && defined(CLOCK_MONOTONIC) && \
+    (defined(__linux__) || defined(__FreeBSD__))
+    int ret;
+#endif
     if (duration == NULL) {
         errno = EINVAL;
         return -1;
@@ -178,7 +184,7 @@ int sleep_timespec(const struct timespec *duration) {
     defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0 && defined(CLOCK_MONOTONIC) && \
     (defined(__linux__) || defined(__FreeBSD__))
     /* Convert clock_nanosleep()'s error number to the -1/errno form. */
-    int ret = clock_nanosleep(CLOCK_MONOTONIC, 0, duration, NULL);
+    ret = clock_nanosleep(CLOCK_MONOTONIC, 0, duration, NULL);
     if (ret == 0) {
         return 0;
     }
