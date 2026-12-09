@@ -86,7 +86,7 @@ int main(int argc, char *argv[]) {
     }
     /* Ensure at least 2 processes to validate -i option in cpulimit */
     num_procs = MAX(num_procs, 2);
-    child_capacity = (size_t)(num_procs - 1);
+    child_capacity = (size_t)num_procs - 1U;
     if (child_capacity > (size_t)-1 / sizeof(*children)) {
         fprintf(stderr, "process count is too large\n");
         return EXIT_FAILURE;
