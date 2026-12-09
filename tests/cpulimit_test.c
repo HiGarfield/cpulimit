@@ -6629,7 +6629,7 @@ static void test_process_set_cpu_usage(void) {
     }
 
     /* Initialize process set for child */
-    ret = init_process_set(&proc_set, child_pid, 0);
+    ret = init_process_set(&proc_set, child_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* First call should return -1 (no measurement yet) */
@@ -6682,7 +6682,7 @@ static void test_process_set_rapid_updates(void) {
     }
 
     /* Initialize and update rapidly */
-    ret = init_process_set(&proc_set, child_pid, 0);
+    ret = init_process_set(&proc_set, child_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     for (proc_idx = 0; proc_idx < 20; proc_idx++) {
@@ -6714,7 +6714,7 @@ static void test_process_set_init_all(void) {
     size_t list_cnt;
 
     /* Initialize process set with all processes */
-    ret = init_process_set(&proc_set, 0, 0);
+    ret = init_process_set(&proc_set, 0, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     update_process_set(&proc_set);
 
@@ -6770,7 +6770,8 @@ static void test_process_set_single(int include_children) {
 
     /* Initialize process set with the child PID */
     self_pid = getpid();
-    ret = init_process_set(&proc_set, child_pid, include_children);
+    ret = init_process_set(&proc_set, child_pid, include_children,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* Update process set 100 times and verify consistency */
@@ -6831,7 +6832,7 @@ static void test_process_set_init_invalid_pid(void) {
     int ret;
     size_t list_count;
 
-    ret = init_process_set(&proc_set, -1, 0);
+    ret = init_process_set(&proc_set, -1, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     list_count = proc_set.proc_list->count;
     assert(list_count == 0);
@@ -6841,7 +6842,7 @@ static void test_process_set_init_invalid_pid(void) {
     ret = close_process_set(&proc_set);
     assert(ret == 0);
 
-    ret = init_process_set(&proc_set, INT_MAX, 0);
+    ret = init_process_set(&proc_set, INT_MAX, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     list_count = proc_set.proc_list->count;
     assert(list_count == 0);
@@ -6859,7 +6860,7 @@ static void test_process_set_init_invalid_pid(void) {
  */
 static void test_process_set_init_null(void) {
     int ret;
-    ret = init_process_set(NULL, getpid(), 0);
+    ret = init_process_set(NULL, getpid(), 0, UNKNOWN_START_TIME);
     assert(ret == -1);
 }
 
@@ -6875,7 +6876,7 @@ static void test_process_set_cpu_usage_empty_list(void) {
     size_t list_count;
 
     /* Initialize with INT_MAX: no such process exists, list stays empty */
-    ret = init_process_set(&proc_set, (pid_t)INT_MAX, 0);
+    ret = init_process_set(&proc_set, (pid_t)INT_MAX, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     list_count = proc_set.proc_list->count;
     assert(list_count == 0);
@@ -6927,7 +6928,7 @@ static void test_process_set_close_zeros_fields(void) {
     int ret;
     pid_t self_pid;
     self_pid = getpid();
-    ret = init_process_set(&proc_set, self_pid, 1);
+    ret = init_process_set(&proc_set, self_pid, 1, UNKNOWN_START_TIME);
     assert(ret == 0);
     assert(proc_set.target_pid == self_pid);
     assert(proc_set.include_children == 1);
@@ -6990,7 +6991,7 @@ static void test_process_set_double_update(void) {
     int ret;
     pid_t self_pid;
     self_pid = getpid();
-    ret = init_process_set(&proc_set, self_pid, 0);
+    ret = init_process_set(&proc_set, self_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     update_process_set(&proc_set);
     /* Immediate second update: dt < MIN_DT, so CPU usage stays -1 */
@@ -7027,7 +7028,7 @@ static void test_process_set_update_return_value(void) {
     }
 
     /* update_process_set must return 0 when the target exists */
-    ret = init_process_set(&proc_set, child_pid, 0);
+    ret = init_process_set(&proc_set, child_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     ret = update_process_set(&proc_set);
     assert(ret == 0);
@@ -7072,7 +7073,7 @@ static void test_process_set_cpu_usage_with_usage(void) {
     pid_t self_pid;
 
     self_pid = getpid();
-    ret = init_process_set(&proc_set, self_pid, 0);
+    ret = init_process_set(&proc_set, self_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     for (iter_idx = 0; iter_idx < 5; iter_idx++) {
         sleep_timespec(&wait_time);
@@ -7110,7 +7111,7 @@ static void test_process_set_race_target_exits_between_init_and_update(void) {
         _exit(EXIT_SUCCESS);
     }
 
-    ret = init_process_set(&proc_set, child_pid, 0);
+    ret = init_process_set(&proc_set, child_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* Ensure child has definitely exited before calling update */
@@ -7171,7 +7172,7 @@ static void test_process_set_race_rapid_child_spawn_exit(void) {
     }
 
     parent_pid = spawner_pid;
-    ret = init_process_set(&proc_set, parent_pid, 1);
+    ret = init_process_set(&proc_set, parent_pid, 1, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* Run several updates while children may be spawning and exiting */
@@ -7255,7 +7256,7 @@ static void test_process_set_purges_exited_descendants(void) {
     assert(assert_got == (ssize_t)sizeof(child_pids));
     close(sync_pipe[0]);
 
-    ret = init_process_set(&proc_set, spawner_pid, 1);
+    ret = init_process_set(&proc_set, spawner_pid, 1, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /*
@@ -7321,7 +7322,7 @@ static void test_process_set_keeps_suspension_flag_on_reuse(void) {
         test_suspend_until_killed();
     }
 
-    ret = init_process_set(&proc_set, idle_pid, 0);
+    ret = init_process_set(&proc_set, idle_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     tracked = find_in_process_table(proc_set.proc_table, idle_pid);
@@ -7368,7 +7369,7 @@ static void test_process_set_entry_resets_on_reuse_and_backward_clock(void) {
         test_suspend_until_killed();
     }
 
-    ret = init_process_set(&proc_set, idle_pid, 0);
+    ret = init_process_set(&proc_set, idle_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     tracked = find_in_process_table(proc_set.proc_table, idle_pid);
@@ -7477,7 +7478,7 @@ static void test_limit_process_basic(void) {
             int ncpu;
 
             /* Initialize process set monitoring */
-            ret = init_process_set(&proc_set, child_pid, 1);
+            ret = init_process_set(&proc_set, child_pid, 1, UNKNOWN_START_TIME);
             assert(ret == 0);
 
             /* Monitor CPU usage over 60 iterations */
@@ -7531,7 +7532,7 @@ static void test_limit_process_basic(void) {
             return;
         }
         /* limiter_pid == 0: CPU limiter process */
-        limit_process(child_pid, cpu_usage_limit, 1, 0, 0);
+        limit_process(child_pid, cpu_usage_limit, 1, 0, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
 
@@ -7598,7 +7599,7 @@ static void test_limit_process_exits_early(void) {
     assert(waited_pid == child_pid);
 
     /* limit_process must handle an already-gone process gracefully */
-    limit_process(child_pid, 0.5, 0, 0, 0);
+    limit_process(child_pid, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
 }
 
 /**
@@ -7628,7 +7629,8 @@ static void test_limit_process_verbose(void) {
             waited_pid = waitpid(child_pid, NULL, 0);
         } while (waited_pid == -1 && errno == EINTR);
         assert(waited_pid == child_pid);
-        limit_process(child_pid, 0.5, 0, 1, 0); /* verbose = 1 */
+        limit_process(child_pid, 0.5, 0, 1, 0,
+                      UNKNOWN_START_TIME); /* verbose = 1 */
         _exit(EXIT_SUCCESS);
     }
 
@@ -7660,7 +7662,8 @@ static void test_limit_process_include_children(void) {
         waited_pid = waitpid(child_pid, NULL, 0);
     } while (waited_pid == -1 && errno == EINTR);
     assert(waited_pid == child_pid);
-    limit_process(child_pid, 0.5, 1, 0, 0); /* include_children=1 */
+    limit_process(child_pid, 0.5, 1, 0, 0,
+                  UNKNOWN_START_TIME); /* include_children=1 */
 }
 
 /**
@@ -7813,7 +7816,7 @@ static void test_limit_process_resumes_orphaned_descendant(void) {
         ret = close(heartbeat[0]);
         assert(ret == 0);
         configure_signal_handler();
-        limit_process(target_pid, cpu_usage_limit, 1, 0, 0);
+        limit_process(target_pid, cpu_usage_limit, 1, 0, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
 
@@ -7948,7 +7951,7 @@ static void test_limit_process_race_process_exits_on_sigcont(void) {
              * Very low CPU limit forces short work slots and long sleep
              * slots, exercising SIGSTOP/SIGCONT cycles quickly.
              */
-            limit_process(target_pid, 0.001, 0, 0, 0);
+            limit_process(target_pid, 0.001, 0, 0, 0, UNKNOWN_START_TIME);
             _exit(EXIT_SUCCESS);
         }
 
@@ -8039,7 +8042,7 @@ static void test_limit_process_race_quit_during_sleep(void) {
         }
         close(ready_pipe[1]);
 
-        limit_process(target_pid, 0.5, 0, 0, 0);
+        limit_process(target_pid, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
         /*
          * limit_process always resumes all stopped processes before
          * returning, so target_pid should be in a runnable state here.
@@ -11948,7 +11951,8 @@ extern "C" {
 /* Hooks that park a call site on a barrier driven by the test. */
 int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
-                                unsigned int prior_scan_failures);
+                                unsigned int prior_scan_failures,
+                                double expected_start_time);
 pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options);
 void *cpulimit_test_malloc(size_t size);
 
@@ -14251,7 +14255,7 @@ static void test_process_set_send_signal_reports_sigcont_failure(void) {
                 pause();
             }
         }
-        if (init_process_set(&proc_set, target, 0) != 0) {
+        if (init_process_set(&proc_set, target, 0, UNKNOWN_START_TIME) != 0) {
             kill(target, SIGKILL);
             waitpid(target, NULL, 0);
             _exit(EXIT_FAILURE);
@@ -14403,7 +14407,7 @@ static void test_drive_limit_process_shutdown(int fail_call, int expect_status,
         seam_fail_call = fail_call;
         seam_fail_span = 100;
         seam_fail_errno = EPERM;
-        limit_ret = limit_process(target, 0.5, 0, 0, 0);
+        limit_ret = limit_process(target, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
         /* Re-enable real signals before reaping the target. */
         seam_fail_call = 0;
         seam_fail_errno = 0;
@@ -14576,7 +14580,8 @@ static void test_drive_limit_process_left_group(int inject_errno,
         seam_fail_call = 2; /* the SIGSTOP lands, the SIGCONT fails */
         seam_fail_span = 100;
         seam_fail_errno = inject_errno;
-        limit_ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+        limit_ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0,
+                                  UNKNOWN_START_TIME);
         seam_active = 0;
         seam_fail_call = 0;
         seam_fail_errno = 0;
@@ -14686,7 +14691,8 @@ static void test_limit_process_unrecorded_stop_undo_failure(void) {
     seam_fail_sig = SIGCONT;
 
     test_mute_output();
-    status = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+    status =
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
 
     seam_active = 0;
@@ -15201,7 +15207,7 @@ static void test_process_set_throttles_repeated_sigcont_failure(void) {
                 pause();
             }
         }
-        if (init_process_set(&proc_set, target, 0) != 0) {
+        if (init_process_set(&proc_set, target, 0, UNKNOWN_START_TIME) != 0) {
             kill(target, SIGKILL);
             waitpid(target, NULL, 0);
             _exit(EXIT_FAILURE);
@@ -15324,7 +15330,7 @@ static void test_process_set_reports_stop_failure_after_recovery(void) {
                 pause();
             }
         }
-        if (init_process_set(&proc_set, target, 0) != 0) {
+        if (init_process_set(&proc_set, target, 0, UNKNOWN_START_TIME) != 0) {
             kill(target, SIGKILL);
             waitpid(target, NULL, 0);
             _exit(EXIT_FAILURE);
@@ -15456,7 +15462,8 @@ static void test_process_set_reports_each_member_stop_failure(void) {
         seam_reset();
         seam_push_frame(frame, 2);
         seam_active = 1;
-        assert_rc3 = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+        assert_rc3 = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                                      UNKNOWN_START_TIME);
         assert(assert_rc3 == 0);
         seam_start_time_count = 4;
         seam_start_time_queue[0] = frame[0].start_time;
@@ -15550,7 +15557,8 @@ static void test_process_set_unrecorded_suspend_not_flagged(void) {
     seam_reset();
     seam_push_frame(frame, 1);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     tracked =
         find_in_process_table(proc_set.proc_table, (pid_t)SEAM_TARGET_PID);
@@ -15616,7 +15624,8 @@ static void test_process_set_clears_stale_suspend_flag_on_undo(void) {
     seam_reset();
     seam_push_frame(frame, 1);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     tracked =
         find_in_process_table(proc_set.proc_table, (pid_t)SEAM_TARGET_PID);
@@ -15715,7 +15724,8 @@ static void test_process_set_detects_pid_reuse_by_start_time(void) {
 
     seam_active = 1;
     seam_clock_ms = 0.0;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* Advance the seam clock past the minimum delta and run cycle 0. */
@@ -15778,7 +15788,8 @@ static void test_process_set_keeps_table_after_alloc_failure(void) {
 
     seam_active = 1;
     seam_clock_ms = 0.0;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     tracked =
         find_in_process_table(proc_set.proc_table, (pid_t)SEAM_TARGET_PID);
@@ -15854,7 +15865,8 @@ static void test_process_set_does_not_duplicate_pid(void) {
     seam_push_frame(cycle_frame, 2);
 
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* Run one cycle; the snapshot must contain the PID exactly once. */
@@ -15929,7 +15941,8 @@ static void test_process_set_duplicate_pid_measured_once(void) {
     seam_push_frame(dup_frame, 2);
     seam_push_frame(final_frame, 1);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     seam_clock_ms += 100.0; /* elapsed 100ms: real delta for cycle 2 */
     ret = update_process_set(&proc_set);
@@ -15949,7 +15962,8 @@ static void test_process_set_duplicate_pid_measured_once(void) {
     seam_push_frame(dup_frame, 1);
     seam_push_frame(final_frame, 1);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     seam_clock_ms += 100.0;
     ret = update_process_set(&proc_set);
@@ -16052,7 +16066,8 @@ static void test_process_set_new_member_uses_own_interval(void) {
     seam_push_frame(frame1, 2);
     seam_push_frame(frame2, 2);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     seam_clock_ms = 5.0; /* short cycle: the new member is baselined */
     ret = update_process_set(&proc_set);
@@ -16590,11 +16605,12 @@ int cpulimit_test_getloadavg(double *loadavg, int nelem) {
 /* cppcheck-suppress unusedFunction */
 int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
-                                unsigned int prior_scan_failures) {
+                                unsigned int prior_scan_failures,
+                                double expected_start_time) {
     char go;
     if (!seam_hook_limit_process) {
         return limit_process(pid, cpu_limit, include_children, verbose,
-                             prior_scan_failures);
+                             prior_scan_failures, expected_start_time);
     }
     (void)pid;
     (void)cpu_limit;
@@ -16722,7 +16738,7 @@ static int seam_run_smoke_limit(void) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(visible);
@@ -16758,7 +16774,7 @@ static int seam_run_clock_jump_limit(void) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(visible);
@@ -16868,7 +16884,7 @@ static int seam_run_group_limit(int reuse_cycle, int fail_call) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 1, 0, 0);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 1, 0, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(both);
@@ -17484,7 +17500,7 @@ static pid_t seam_fork_scripted_limiter(int sleep_call, int announce_fd,
     if (limiter_pid == 0) {
         alarm(60);
         configure_signal_handler();
-        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0);
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
     return limiter_pid;
@@ -18542,7 +18558,7 @@ static void loop_exit_driver_child(pid_t victim) {
     (void)victim;
     /* The forced scan failure is announced on stderr; the exit path is not. */
     test_mute_output();
-    limit_process(victim, 0.5, 0, 0, 0);
+    limit_process(victim, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
     seam_reset();
     _exit(0);
@@ -18685,7 +18701,8 @@ static void scan_failure_driver_child(int write_fd, int verbose) {
      * not depend on it, and is asserted either way through this child's
      * exit status.
      */
-    ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, verbose, 0);
+    ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, verbose, 0,
+                        UNKNOWN_START_TIME);
     seam_active = 0;
     free(visible);
     close(err_fd);
@@ -18869,7 +18886,7 @@ static void test_limit_process_rejects_zombie_target(void) {
         }
         seam_reset();
         configure_signal_handler();
-        limit_ret = limit_process(zombie, 0.5, 0, 0, 1);
+        limit_ret = limit_process(zombie, 0.5, 0, 0, 1, UNKNOWN_START_TIME);
         waitpid(zombie, NULL, 0);
         _exit(limit_ret != LIMIT_PROCESS_OK ? EXIT_SUCCESS : EXIT_FAILURE);
 #else
@@ -19317,7 +19334,8 @@ static void test_process_set_never_signals_pid_one(void) {
     seam_push_frame(frame, 1);
     free(frame);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* A set built outside the scan, with init among its members. */
@@ -19412,7 +19430,8 @@ static void test_send_signal_does_not_count_resumed_member(void) {
     seam_push_frame(frame, 1);
     free(frame);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     tracked =
         find_in_process_table(proc_set.proc_table, (pid_t)SEAM_TARGET_PID);
@@ -19823,7 +19842,7 @@ static void test_process_set_excludes_self_from_group(void) {
             struct process_set ps;
             int in_group = 2;
 
-            if (init_process_set(&ps, getppid(), 1) == 0) {
+            if (init_process_set(&ps, getppid(), 1, UNKNOWN_START_TIME) == 0) {
                 in_group =
                     find_process_in_list_by_pid(ps.proc_list, getpid()) != NULL;
                 close_process_set(&ps);
@@ -19881,7 +19900,7 @@ static void test_process_set_resumes_without_proc_list(void) {
     /* Heap-allocated: the group keeps the frame within the stack budget. */
     ps = (struct process_set *)malloc(sizeof(*ps));
     assert(ps != NULL);
-    assert_rc = init_process_set(ps, victim, 0);
+    assert_rc = init_process_set(ps, victim, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     record_stopped_pid(ps, victim, UNKNOWN_START_TIME);
 
@@ -19953,7 +19972,7 @@ static void test_process_set_reports_failed_resume(void) {
      */
     (void)dup2(fds[1], STDERR_FILENO);
 
-    assert_rc = init_process_set(&ps, getpid(), 0);
+    assert_rc = init_process_set(&ps, getpid(), 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     /*
      * cpulimit is never a member of its own group, so this reads as a PID
@@ -20047,7 +20066,8 @@ static void test_process_set_retries_failed_deferred_resume(void) {
     seam_push_frame(frame, 1);
     seam_active = 1;
 
-    assert_rc = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    assert_rc = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                                 UNKNOWN_START_TIME);
     assert(assert_rc == 0);
 
     /* Confirm the known identity so the scripted suspension is delivered. */
@@ -20115,7 +20135,8 @@ static void test_process_set_preserves_record_when_undo_fails(void) {
     seam_push_frame(scan, 1);
     seam_active = 1;
 
-    assert_rc = init_process_set(&ps, (pid_t)SEAM_TARGET_PID, 0);
+    assert_rc =
+        init_process_set(&ps, (pid_t)SEAM_TARGET_PID, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
 
     /* Confirm the known identity so the scripted suspension is delivered. */
@@ -20196,7 +20217,7 @@ static void test_process_set_resume_skips_recycled_pid(void) {
      * the real scan yields an empty group. The seam stays off here to avoid
      * driving get_current_time; the verification below runs with the seam on.
      */
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
 
     /*
@@ -20259,7 +20280,7 @@ static void test_process_set_resume_skips_stopped_recycled_pid(void) {
     int status, assert_rc, cont_before, cont_after;
 
     seam_reset();
-    assert_rc = init_process_set(&proc_set, 4242, 0);
+    assert_rc = init_process_set(&proc_set, 4242, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
 
     fflush(stdout);
@@ -20328,7 +20349,7 @@ static void test_process_set_keeps_unknown_start_time_fail_closed(void) {
     seam_push_frame(frame, 1);
     seam_repeat_last = 1;
     seam_active = 1;
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     tracked = find_in_process_table(proc_set.proc_table, child);
     assert(tracked != NULL);
@@ -20388,7 +20409,7 @@ test_process_set_keeps_stopped_record_when_identity_unreadable(void) {
     seam_push_frame(frame, 1);
     seam_repeat_last = 1;
     seam_active = 1;
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
 
     seam_start_time_idx = 0;
@@ -20473,7 +20494,7 @@ static void test_process_set_clears_suspension_flag_on_known_reuse(void) {
     seam_push_frame(frame, 2);
     seam_repeat_last = 1;
     seam_active = 1;
-    assert_rc = init_process_set(&proc_set, target, 1);
+    assert_rc = init_process_set(&proc_set, target, 1, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     tracked = find_in_process_table(proc_set.proc_table, child);
     assert(tracked != NULL);
@@ -20521,7 +20542,7 @@ static void test_process_set_stop_skips_unknown_identity(void) {
     seam_repeat_last = 1;
     seam_active = 1;
 
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
                                      child, SIGSTOP);
@@ -20587,7 +20608,7 @@ static void test_process_set_stop_skips_recycled_pid(void) {
     seam_repeat_last = 1;
     seam_active = 1;
 
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     members = (int)process_set_member_count(&proc_set);
     assert(members == 1);
@@ -20682,7 +20703,8 @@ static void test_process_set_stop_skips_stale_recycled_record(void) {
     seam_push_frame(frames, 2);
     seam_repeat_last = 1;
     seam_active = 1;
-    assert_rc = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    assert_rc = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                                 UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     members = (int)process_set_member_count(&proc_set);
     assert(members == 2);
@@ -20752,7 +20774,8 @@ static void test_process_set_cont_skips_recycled_descendant(void) {
     seam_reset();
     seam_push_frame(frames, 2);
     seam_active = 1;
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 1,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
     member_count = process_set_member_count(&proc_set);
     assert(member_count == 2);
@@ -20829,7 +20852,7 @@ static void test_process_set_reports_replaced_target(void) {
 
     seam_active = 1;
 
-    assert_rc = init_process_set(&proc_set, child, 0);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
     replaced_before = proc_set.target_replaced;
     assert(replaced_before == 0);
@@ -20884,7 +20907,7 @@ static void test_limit_process_prefers_replacement_over_scan_failure(void) {
 
     seam_active = 1;
     seam_close_fails_after = 1;
-    status = limit_process(child, 50.0, 0, 0, 0);
+    status = limit_process(child, 50.0, 0, 0, 0, UNKNOWN_START_TIME);
     seam_close_fails_after = 0;
     seam_active = 0;
     seam_reset();
@@ -20956,7 +20979,8 @@ static void test_process_set_init_fails_cleanly_on_scan_error(void) {
     seam_init_fails = 1;
     /* Both failures are announced on stderr; the test asserts the return. */
     test_mute_output();
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     test_unmute_output();
     seam_init_fails = 0;
     seam_active = 0;
@@ -20985,7 +21009,8 @@ static void test_process_set_reports_incomplete_scan(void) {
     int ret;
 
     seam_reset();
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     seam_active = 1;
@@ -21018,7 +21043,8 @@ static void test_process_set_keeps_table_error_when_close_fails(void) {
     int ret;
 
     seam_reset();
-    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
     assert(ret == 0);
 
     seam_active = 1;
@@ -21095,7 +21121,7 @@ static void test_process_set_resume_silent_when_pid_gone(void) {
                 pause();
             }
         }
-        if (init_process_set(&proc_set, target, 0) != 0) {
+        if (init_process_set(&proc_set, target, 0, UNKNOWN_START_TIME) != 0) {
             kill(target, SIGKILL);
             waitpid(target, NULL, 0);
             _exit(EXIT_FAILURE);
@@ -21228,7 +21254,7 @@ static void test_process_set_rejects_recycled_target_pid(void) {
         test_suspend_until_killed();
     }
 
-    ret = init_process_set(&proc_set, idle_pid, 0);
+    ret = init_process_set(&proc_set, idle_pid, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     tracked = find_in_process_table(proc_set.proc_table, idle_pid);
@@ -21303,6 +21329,53 @@ static void test_record_stopped_pid_undo_failure_is_silent(void);
 static void test_record_stopped_pid_undo_skips_recycled_pid(void);
 static void test_record_stopped_pid_keeps_known_identity(void);
 
+/**
+ * @brief Initial process-set construction must honor the resolved identity
+ */
+static void test_init_process_set_checks_resolved_identity(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame;
+    int ret;
+
+    frame = (struct seam_proc *)malloc(sizeof(*frame));
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->command[0] = '\0';
+
+    frame->start_time = 2000.0;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0, 1000.0);
+    test_unmute_output();
+    seam_active = 0;
+    assert(ret == -1);
+    close_process_set(&proc_set);
+
+    frame->start_time = 1000.0;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0, 1000.0);
+    seam_active = 0;
+    assert(ret == 0);
+    close_process_set(&proc_set);
+
+    frame->start_time = 2000.0;
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
+    seam_active = 0;
+    assert(ret == 0);
+    close_process_set(&proc_set);
+    free(frame);
+}
+
 static void run_process_set_module_tests(void) {
     printf("\n=== PROCESS_SET MODULE TESTS ===\n");
     RUN_TEST(test_process_set_cpu_usage);
@@ -21311,6 +21384,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_init_single);
     RUN_TEST(test_process_set_init_invalid_pid);
     RUN_TEST(test_process_set_init_null);
+    RUN_TEST(test_init_process_set_checks_resolved_identity);
     RUN_TEST(test_process_set_cpu_usage_empty_list);
     RUN_TEST(test_process_set_cpu_usage_null);
     RUN_TEST(test_process_set_close_null);
@@ -21441,7 +21515,8 @@ static void resume_gate_driver_child(int write_fd, int verbose) {
         close(write_fd);
     }
 
-    result = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0);
+    result = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                              UNKNOWN_START_TIME);
     if (result == 0) {
         /*
          * verbose comes from the caller: neither severity ends the run, so
@@ -21600,7 +21675,7 @@ static void test_record_stopped_pid_reports_undo_failure(void) {
     int ret;
 
     seam_reset();
-    ret = init_process_set(&proc_set, (pid_t)4242, 0);
+    ret = init_process_set(&proc_set, (pid_t)4242, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* The record cannot be stored, and the undo is refused. */
@@ -21644,7 +21719,7 @@ static void test_record_stopped_pid_keeps_known_identity(void) {
     seam_push_frame(frame, 1);
     seam_repeat_last = 1;
     seam_active = 1;
-    ret = init_process_set(&proc_set, child, 0);
+    ret = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     ret = record_stopped_pid(&proc_set, child, 1000.0);
     assert(ret == 0);
@@ -21685,7 +21760,7 @@ static void test_record_stopped_pid_undo_skips_recycled_pid(void) {
     int cont_before, cont_recycled, cont_intact;
 
     seam_reset();
-    ret = init_process_set(&proc_set, (pid_t)4242, 0);
+    ret = init_process_set(&proc_set, (pid_t)4242, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
     seam_active = 1;
 
@@ -21736,7 +21811,7 @@ static void test_record_stopped_pid_undo_failure_is_silent(void) {
     size_t err_len = 0;
 
     seam_reset();
-    ret = init_process_set(&proc_set, (pid_t)4242, 0);
+    ret = init_process_set(&proc_set, (pid_t)4242, 0, UNKNOWN_START_TIME);
     assert(ret == 0);
 
     /* No list to hold a record, and the undo SIGCONT is refused. */
@@ -21977,7 +22052,7 @@ static void test_limit_process_scan_failed_and_stranded(void) {
 
     /* The stranded-group warnings are the code's, not the test's report. */
     test_mute_output();
-    rc = limit_process(child, 0.01, 0, 0, 0);
+    rc = limit_process(child, 0.01, 0, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
     assert(rc == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED);
 

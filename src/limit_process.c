@@ -188,7 +188,8 @@ static void report_scan_error_detail(int scan_error) {
  */
 
 int limit_process(pid_t pid, double cpu_limit, int include_children,
-                  int verbose, unsigned int prior_scan_failures) {
+                  int verbose, unsigned int prior_scan_failures,
+                  double expected_start_time) {
     struct process_set proc_set;
     struct dynamic_time_slot_ctx time_slot_ctx = {BASE_TIME_SLOT_US, 0, {0, 0}};
     int cycle_counter = 0, ncpu = get_ncpu();
@@ -204,7 +205,8 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     /* Raise cpulimit's own priority so it stays responsive under load. */
     increase_priority();
 
-    if (init_process_set(&proc_set, pid, include_children) != 0) {
+    if (init_process_set(&proc_set, pid, include_children,
+                         expected_start_time) != 0) {
         fprintf(stderr, "Failed to initialize process group for PID %ld\n",
                 (long)pid);
         /* Exiting here would orphan the command child. */

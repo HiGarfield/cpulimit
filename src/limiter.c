@@ -106,8 +106,9 @@ int run_command_mode(const struct cpulimit_cfg *cfg) {
         printf("Limiting process %ld\n", (long)child_pid);
     }
     /* Command mode runs once, so no scan-failure streak precedes it. */
-    limit_status = limit_process(child_pid, cfg->cpu_limit,
-                                 cfg->include_children, cfg->verbose, 0);
+    limit_status =
+        limit_process(child_pid, cfg->cpu_limit, cfg->include_children,
+                      cfg->verbose, 0, UNKNOWN_START_TIME);
 
     /* Resume unconditionally: a stopped member may be invisible. */
     signal_command(child_pid, SIGCONT, cfg->verbose);
@@ -268,7 +269,7 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
     /* Pass the streak so a retry does not repeat the scan diagnostic. */
     limit_status =
         limit_process(found_pid, cfg->cpu_limit, cfg->include_children,
-                      cfg->verbose, *scan_failures);
+                      cfg->verbose, *scan_failures, target_start_time);
 
     /* limit_process() resumes tracked members with identity checks. This
      * fallback must only run when both readings positively name the same

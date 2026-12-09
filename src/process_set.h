@@ -144,13 +144,16 @@ int start_time_matches(double a, double b);
  * @param proc_set Set to initialize.
  * @param target_pid PID of the primary target.
  * @param include_children Non-zero to track descendants.
+ * @param expected_start_time Start time observed when the target was
+ *        resolved, or UNKNOWN_START_TIME when no identity was captured.
  * @return 0 on success, -1 on error; never calls exit().
  *
  * @note A NULL proc_set fails immediately; a later failure releases what
- *       has already been allocated.
+ *       has already been allocated. A known expected_start_time rejects an
+ *       initial scan that finds another process holding the same PID.
  */
 int init_process_set(struct process_set *proc_set, pid_t target_pid,
-                     int include_children);
+                     int include_children, double expected_start_time);
 
 /**
  * @brief Release every resource owned by a process set.

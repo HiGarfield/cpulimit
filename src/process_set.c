@@ -79,14 +79,16 @@ int start_time_matches(double a, double b) {
  * @param proc_set Set to initialize.
  * @param target_pid PID of the primary target.
  * @param include_children Non-zero to track descendants.
+ * @param expected_start_time Start time observed when the target was
+ *        resolved, or UNKNOWN_START_TIME when no identity was captured.
  * @return 0 on success, -1 on error; never calls exit().
  *
  * @note A NULL proc_set fails immediately; a later failure releases what
- *       has already been allocated.
+ *       has already been allocated. A known expected_start_time rejects an
+ *       initial scan that finds another process holding the same PID.
  */
-
 int init_process_set(struct process_set *proc_set, pid_t target_pid,
-                     int include_children) {
+                     int include_children, double expected_start_time) {
     if (proc_set == NULL) {
         return -1;
     }
@@ -127,15 +129,25 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
         close_process_set(proc_set);
         return -1;
     }
-    /* An initial scan must not reject the target as recycled. */
-    proc_set->target_start_time = UNKNOWN_START_TIME;
+    /* The resolution-time identity is the baseline for the first scan. */
+    proc_set->target_start_time = expected_start_time;
     if (update_process_set(proc_set) != 0) {
         fprintf(stderr, "Failed to perform initial process group scan\n");
         close_process_set(proc_set);
         return -1;
     }
-    /* Remember the target's start time to detect PID reuse. */
-    if (target_pid > 0) {
+    if (proc_set->target_replaced) {
+        char message[128];
+        snprintf(message, sizeof(message),
+                 "Target PID %ld was replaced before limiting began",
+                 (long)target_pid);
+        report_iterator_diagnostic(message);
+        close_process_set(proc_set);
+        return -1;
+    }
+    /* Without a resolution-time reading, adopt the first scan's identity. */
+    if (start_time_matches(expected_start_time, UNKNOWN_START_TIME) &&
+        target_pid > 0) {
         const struct process *target =
             find_in_process_table(proc_set->proc_table, target_pid);
         if (target != NULL) {
