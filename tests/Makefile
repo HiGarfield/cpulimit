@@ -66,9 +66,10 @@ SEAM_ALL_FLAGS := -Dkill=cpulimit_test_kill \
 # The load average is reached through the project's own wrapper, not the libc
 # getloadavg(), so that the uClibc < 1.0.42 fallback stays a plain definition.
 SEAM_LOADAVG_FLAGS := -Dcpulimit_getloadavg=cpulimit_test_getloadavg
-# The libc malloc name cannot be macro-renamed under libstdc++ C++ mode; the
-# test build renames the project allocation entry point instead.
-SEAM_MALLOC_FLAGS := -Dcpulimit_allocate=cpulimit_test_allocate
+# libstdc++ then uses the C header directly instead of its "using ::malloc;"
+# declaration; other C++ libraries ignore the macro.
+SEAM_MALLOC_FLAGS := -Dmalloc=cpulimit_test_malloc \
+	-D_GLIBCXX_INCLUDE_NEXT_C_HEADERS=1
 SEAM_TIME_ITER_FLAGS := -Dget_current_time=cpulimit_test_get_current_time \
 	-Dsleep_timespec=cpulimit_test_sleep_timespec \
 	-Dinit_process_iterator=cpulimit_test_init_process_iterator \

@@ -12004,7 +12004,7 @@ int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
                                 unsigned int prior_scan_failures);
 pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options);
-void *cpulimit_test_allocate(size_t size);
+void *cpulimit_test_malloc(size_t size);
 
 /*
  * Replacements referenced by the sources compiled into this test binary.
@@ -16310,18 +16310,18 @@ double cpulimit_test_get_process_start_time(pid_t pid) {
 }
 
 /**
- * @brief Replacement for cpulimit_allocate(), for child_exec.c only
+ * @brief Replacement for malloc(), for child_exec.c only
  *
  * @param size Number of bytes to allocate.
  * @return NULL when scripted to fail, otherwise a real allocation.
  */
 /* cppcheck-suppress unusedFunction */
-void *cpulimit_test_allocate(size_t size) {
+void *cpulimit_test_malloc(size_t size) {
     if (seam_malloc_fails) {
         seam_malloc_fails = 0;
         return NULL;
     }
-    return cpulimit_allocate(size);
+    return malloc(size);
 }
 
 /**
@@ -22229,7 +22229,7 @@ static void test_util_syscall_wrappers(void) {
     assert(assert_rc == 0);
     random_value = cpulimit_test_random();
     assert(random_value >= 0);
-    block = cpulimit_test_allocate(8);
+    block = cpulimit_test_malloc(8);
     assert(block != NULL);
     free(block);
 

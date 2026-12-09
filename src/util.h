@@ -30,7 +30,6 @@
 extern "C" {
 #endif
 
-#include <stddef.h>
 #include <sys/param.h>
 #include <sys/types.h>
 
@@ -106,14 +105,6 @@ int cpulimit_getloadavg(double *loadavg, int nelem);
  * @return The converted PID, or -1 for a negative value or overflow.
  */
 pid_t long_to_pid_t(long long_pid);
-
-/**
- * @brief Allocate memory through the project allocator entry point.
- *
- * @param size Number of bytes to allocate.
- * @return The allocated block, or NULL on failure.
- */
-void *cpulimit_allocate(size_t size);
 
 /**
  * @brief Report one allocation failure per consecutive streak.

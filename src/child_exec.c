@@ -199,7 +199,7 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
         goto error_out;
     }
     check_path = cfg->command_args[0];
-    resolved = (char *)cpulimit_allocate(PATH_MAX);
+    resolved = (char *)malloc(PATH_MAX);
     if (resolved == NULL) {
         ignore_sigpipe_for_diagnostics();
         report_allocation_failure(

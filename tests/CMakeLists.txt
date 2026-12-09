@@ -48,13 +48,13 @@ add_checked_flags(multi_process_busy CPULIMIT_C_FLAGS)
 #
 # Signals, randomness and child reaping are libc/POSIX symbols that compile
 # cleanly as C++ on every supported platform, so the test build renames them
-# directly in the translation units that call them. Allocation is reached
-# through cpulimit_allocate(), a project entry point, because the libc malloc
-# name cannot be macro-renamed under libstdc++ C++ mode. The load average is
-# reached through cpulimit_getloadavg(), the project's own wrapper around
-# BSD/GNU getloadavg(), so it is renamed as a group of its own: renaming the
-# libc name would instead fight the fallback that provides it on uClibc
-# < 1.0.42.
+# directly in the translation units that call them. The malloc rename also
+# defines _GLIBCXX_INCLUDE_NEXT_C_HEADERS: libstdc++ then uses the C header
+# directly instead of its "using ::malloc;" declaration, while other C++
+# libraries ignore the macro. The load average is reached through
+# cpulimit_getloadavg(), the project's own wrapper around BSD/GNU getloadavg(),
+# so it is renamed as a group of its own: renaming the libc name would instead
+# fight the fallback that provides it on uClibc < 1.0.42.
 
 set(CPULIMIT_TEST_SEAM_ALL
     kill=cpulimit_test_kill
@@ -65,7 +65,8 @@ set(CPULIMIT_TEST_SEAM_LOADAVG
     cpulimit_getloadavg=cpulimit_test_getloadavg)
 
 set(CPULIMIT_TEST_SEAM_MALLOC
-    cpulimit_allocate=cpulimit_test_allocate)
+    malloc=cpulimit_test_malloc
+    _GLIBCXX_INCLUDE_NEXT_C_HEADERS=1)
 
 set(CPULIMIT_TEST_SEAM_TIME_ITER
     get_current_time=cpulimit_test_get_current_time
@@ -108,7 +109,7 @@ set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
-# util.c defines cpulimit_allocate(); only its caller renames it.
+# child_exec.c calls malloc(); it receives the rename and the forced header.
 set(CPULIMIT_TEST_SEAM_MALLOC_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/child_exec.c)
 
