@@ -22416,8 +22416,7 @@ static void test_allocation_failure_reports_when_key_allocation_fails(void) {
     pid_t child, waited;
     size_t total = 0;
     char *capture;
-    char *walk;
-    const char *message = "Memory allocation failed for a diagnostic key";
+    const char *walk;
 
     assert_rc = pipe(err_pipe);
     assert(assert_rc == 0);
@@ -22426,6 +22425,7 @@ static void test_allocation_failure_reports_when_key_allocation_fails(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
+        const char *message = "Memory allocation failed for a diagnostic key";
         int dup_result;
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
