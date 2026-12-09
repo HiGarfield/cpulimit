@@ -31,12 +31,15 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <unistd.h>
+/* macOS and FreeBSD expose the online CPU count through sysctl(3). */
 #if defined(__APPLE__) || defined(__FreeBSD__)
 #include <sys/sysctl.h>
 #endif
+/* Linux sysfs CPU-range parsing needs the ctype helpers. */
 #if defined(__linux__)
 #include <ctype.h>
 #endif
+/* Linux libcs without _SC_NPROCESSORS_ONLN use a sysinfo() fallback. */
 #if defined(__linux__) && !defined(_SC_NPROCESSORS_ONLN)
 #include <sys/sysinfo.h>
 #endif

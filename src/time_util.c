@@ -29,11 +29,16 @@
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
+/*
+ * Fallback clock for platforms without POSIX timers: gettimeofday() is a
+ * wall clock, so callers compare timestamps only through elapsed-time math.
+ */
 #if !defined(__APPLE__) &&                                                     \
     !(defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0 &&                           \
       (defined(CLOCK_MONOTONIC) || defined(CLOCK_REALTIME)))
 #include <sys/time.h>
 #endif
+/* macOS uses Mach absolute time, with sys/time.h for the fallback path. */
 #if defined(__APPLE__)
 #include <mach/mach_time.h>
 #include <sys/time.h>

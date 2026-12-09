@@ -30,6 +30,11 @@
 #include <stdlib.h>
 #include <unistd.h>
 
+/*
+ * Linux only: this reader exists for /proc/[pid]/stat, whose comm field may
+ * contain a newline. Other supported platforms have no corresponding file
+ * interface here, so the declaration and definition are omitted there.
+ */
 #if defined(__linux__)
 /**
  * @brief Read a whole text file into a NUL-terminated heap buffer.

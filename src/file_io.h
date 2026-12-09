@@ -30,6 +30,11 @@
 extern "C" {
 #endif
 
+/*
+ * Linux only: this reader exists for /proc/[pid]/stat. macOS and FreeBSD have
+ * no corresponding file interface here, so callers guard their uses with the
+ * same platform check.
+ */
 #if defined(__linux__)
 /**
  * @brief Read a whole text file into a NUL-terminated heap buffer.

@@ -342,11 +342,12 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
         -1.0; /* Negative while the limit has not been specified yet. */
 
     /* Reset getopt() state so repeated parses in one process work. */
+    /* BSD libc requires optreset; Linux libcs need optind reset to 0 for
+     * clustered short options, while other libcs use 1. */
 #if defined(__APPLE__) || defined(__FreeBSD__)
     optreset = 1;
 #endif
 #if defined(__linux__)
-    /* Linux libcs clear clustered short-option state only when optind is 0. */
     optind = 0;
 #else
     optind = 1;
