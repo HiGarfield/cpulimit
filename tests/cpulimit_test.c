@@ -23743,6 +23743,58 @@ static void test_exec_child_reports_path_allocation_failure(void) {
 }
 
 /**
+ * @brief A failed PATH allocation must stop before exec
+ */
+static void test_exec_child_path_allocation_failure_stops_before_exec(void) {
+    struct cpulimit_cfg cfg;
+    char *args[2];
+    char name[] = "cpulimit_test_missing_command";
+    char sync_byte;
+    int err_pipe[2], sync_pipe[2], assert_rc, status, exited, exit_code;
+    pid_t child, waited;
+
+    args[0] = name;
+    args[1] = NULL;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.command_mode = 1;
+    cfg.command_args = args;
+    cfg.cpu_limit = 0.5;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(sync_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        close(err_pipe[0]);
+        assert_rc = dup2(err_pipe[1], STDERR_FILENO);
+        if (assert_rc < 0) {
+            _exit(1);
+        }
+        close(err_pipe[1]);
+        seam_malloc_fails = 1;
+        exec_child_process(&cfg, sync_pipe[0], sync_pipe[1]);
+        _exit(1);
+    }
+    close(err_pipe[1]);
+    close(sync_pipe[1]);
+    assert_rc = (int)read(sync_pipe[0], &sync_byte, 1);
+    assert(assert_rc == 1);
+    close(sync_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_FAILURE);
+    close(err_pipe[0]);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -23810,6 +23862,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode_resumes_target);
     RUN_TEST(test_limiter_skips_resume_when_identity_unknown);
     RUN_TEST(test_exec_child_reports_path_allocation_failure);
+    RUN_TEST(test_exec_child_path_allocation_failure_stops_before_exec);
     RUN_TEST(test_child_wait_sigkill_escalation);
     RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
     RUN_TEST(test_child_wait_clock_failure_after_forward);

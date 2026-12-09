@@ -204,6 +204,8 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
         ignore_sigpipe_for_diagnostics();
         report_allocation_failure(
             "Memory allocation failed for command path resolution");
+        close(sync_write_fd);
+        _exit(EXIT_FAILURE);
     }
     /* Heap-allocate the PATH buffer: a stack array exceeds 512 bytes. */
     /* Check explicit paths as given, bare names after PATH resolution. */
