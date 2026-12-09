@@ -21800,6 +21800,10 @@ static void test_resume_gate_silent_without_verbose(void) {
  *       nothing tracking it: no closing SIGCONT is retried for it and the
  *       shutdown report names nothing. Verified by mutation: reporting the
  *       failed undo as taken back fails the assertion.
+ *
+ * The PID and start time are deliberately unobservable here: a known start
+ * time would let the undo short-circuit when the fixed PID happens to be in
+ * use, making the result depend on unrelated processes.
  */
 static void test_record_stopped_pid_reports_undo_failure(void) {
     struct process_set proc_set;
@@ -21815,7 +21819,7 @@ static void test_record_stopped_pid_reports_undo_failure(void) {
     seam_fail_errno = EPERM;
     seam_fail_sig = SIGCONT;
     test_mute_output();
-    ret = record_stopped_pid(&proc_set, (pid_t)4242, 100.0);
+    ret = record_stopped_pid(&proc_set, getpid(), UNKNOWN_START_TIME);
     test_unmute_output();
     seam_fail_call = 0;
     seam_fail_sig = 0;
