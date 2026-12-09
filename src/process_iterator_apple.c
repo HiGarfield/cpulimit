@@ -67,6 +67,7 @@ int init_process_iterator(struct process_iterator *iter,
     /* A single PID without children needs no snapshot. */
     if (filter->pid != 0 && !filter->include_children) {
         iter->proc_count = 1;
+        clear_iterator_diagnostic_streak();
         return 0;
     }
     buffer_size = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);

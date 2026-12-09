@@ -22717,6 +22717,78 @@ static void test_iterator_diagnostic_dedups_long_messages(void) {
 }
 
 /**
+ * @brief A successful single-PID iteration must end a diagnostic streak
+ */
+static void test_single_pid_iteration_clears_diagnostic_streak(void) {
+    struct process_iterator iter;
+    struct process_filter filter;
+    int err_pipe[2], status, exited, exit_code, assert_rc, count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, init_result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        clear_iterator_diagnostic_streak();
+        report_iterator_diagnostic("single-pid streak probe");
+        filter.pid = getpid();
+        filter.include_children = 0;
+        filter.read_cmd = 0;
+        init_result = init_process_iterator(&iter, &filter);
+        close_process_iterator(&iter);
+        if (init_result != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        report_iterator_diagnostic("single-pid streak probe");
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+    count = 0;
+    walk = strstr(capture, "single-pid streak probe");
+    while (walk != NULL) {
+        count++;
+        walk = strstr(walk + 1, "single-pid streak probe");
+    }
+    assert(count == 2);
+    free(capture);
+}
+
+/**
  * @brief Benign process-read errno values must not print hard errors
  *
  * @note macOS used to call perror() for EACCES, ENOENT and EINVAL even though
@@ -22936,6 +23008,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_read_error_reports_hard_error_once_per_streak);
     RUN_TEST(test_iterator_diagnostic_reports_once_per_streak);
     RUN_TEST(test_iterator_diagnostic_dedups_long_messages);
+    RUN_TEST(test_single_pid_iteration_clears_diagnostic_streak);
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);
     RUN_TEST(test_process_iterator_getppid_of_edges);

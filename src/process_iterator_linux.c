@@ -62,6 +62,7 @@ int init_process_iterator(struct process_iterator *iter,
     if (iter->filter->pid != 0 && !iter->filter->include_children) {
         /* A single PID without children needs no /proc scan. */
         iter->proc_dir = NULL;
+        clear_iterator_diagnostic_streak();
         return 0;
     }
     iter->proc_dir = opendir("/proc");
