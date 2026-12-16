@@ -939,6 +939,18 @@ if [ "$SELF_TEST_STOPPED" -eq 1 ]; then
 
     ( exec -a "$SCRATCH/marker-stopped" sleep 30 ) &
     SELF_MATCHED=$!
+    # Wait for the subshell to exec the marker command before stopping it;
+    # stopping the subshell itself leaves the old command line in ps.
+    _tick=0
+    while [ "$_tick" -lt 100 ]; do
+        if ps -Ao pid=,command= 2>/dev/null |
+            awk -v p="$SELF_MATCHED" '$1 == p' |
+            grep -q "marker-stopped"; then
+            break
+        fi
+        sleep 0.02
+        _tick=$((_tick + 1))
+    done
     kill -STOP "$SELF_MATCHED" 2>/dev/null
     sleep 0.2
     SELF_COUNT=$(stopped_count)
