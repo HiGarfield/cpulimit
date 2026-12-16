@@ -176,14 +176,15 @@ void increase_priority(void) {
  * versions that lack it. Both paths validate nelem before writing.
  */
 int cpulimit_getloadavg(double *loadavg, int nelem) {
+#ifdef CPULIMIT_IMPL_GETLOADAVG
+    struct sysinfo sys_info;
+    int load_idx;
+#endif
     if (loadavg == NULL && nelem > 0) {
         errno = EINVAL;
         return -1;
     }
 #ifdef CPULIMIT_IMPL_GETLOADAVG
-    struct sysinfo sys_info;
-    int load_idx;
-
     if (nelem < 0) {
         return -1;
     }

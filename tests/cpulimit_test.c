@@ -1137,6 +1137,14 @@ static void test_util_getloadavg_validates_sample_count(void) {
     ret = cpulimit_getloadavg(NULL, 0);
     assert(ret == 0);
     assert(errno == 0);
+
+    ret = cpulimit_getloadavg(NULL, -1);
+    assert(ret == -1);
+
+    errno = 0;
+    ret = cpulimit_getloadavg(NULL, 4);
+    assert(ret == -1);
+    assert(errno == EINVAL);
 }
 
 #if defined(__linux__)
