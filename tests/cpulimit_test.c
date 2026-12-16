@@ -23975,9 +23975,7 @@ static void test_process_has_other_name_close_streak_clears(void) {
         close(err_pipe[1]);
 
         frame = (struct seam_proc *)malloc(sizeof(*frame));
-        if (frame == NULL) {
-            _exit(EXIT_FAILURE);
-        }
+        assert(frame != NULL);
         memset(frame, 0, sizeof(*frame));
         frame[0].pid = (pid_t)SEAM_TARGET_PID;
         frame[0].ppid = 1;
