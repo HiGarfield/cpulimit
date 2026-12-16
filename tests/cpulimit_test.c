@@ -3574,6 +3574,137 @@ static void test_process_iterator_hard_read_error(void) {
     assert(assert_hit != NULL);
     free(capture);
 }
+
+/**
+ * @brief A readdir() failure is reported once per streak with its context
+ *
+ * @note The Linux iterator returned PROCESS_ITER_ERROR when readdir() failed
+ *       but printed nothing, so the cause of the failed scan was lost.
+ *       Closing the directory descriptor under the iterator makes readdir()
+ *       fail with EBADF; the diagnostic must appear once for a persistent
+ *       streak and again after the streak is cleared. Verified by mutation:
+ *       removing the report leaves stderr empty.
+ */
+static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct process_iterator iter;
+        struct process_filter filter;
+        struct process *proc;
+        int dup_result, ret, close_ret;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        proc = (struct process *)malloc(sizeof(*proc));
+        if (proc == NULL) {
+            _exit(EXIT_FAILURE);
+        }
+        memset(&filter, 0, sizeof(filter));
+        filter.pid = 0;
+        filter.include_children = 0;
+        filter.read_cmd = 0;
+        clear_process_read_error_streak();
+
+        assert_rc = init_process_iterator(&iter, &filter);
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        assert_rc = close(dirfd(iter.proc_dir));
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        errno = 0;
+        ret = get_next_process(&iter, proc);
+        close_ret = close_process_iterator(&iter);
+        (void)close_ret;
+        if (ret != PROCESS_ITER_ERROR) {
+            _exit(EXIT_FAILURE);
+        }
+
+        assert_rc = init_process_iterator(&iter, &filter);
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        assert_rc = close(dirfd(iter.proc_dir));
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        errno = 0;
+        ret = get_next_process(&iter, proc);
+        close_ret = close_process_iterator(&iter);
+        (void)close_ret;
+        if (ret != PROCESS_ITER_ERROR) {
+            _exit(EXIT_FAILURE);
+        }
+
+        clear_process_read_error_streak();
+        assert_rc = init_process_iterator(&iter, &filter);
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        assert_rc = close(dirfd(iter.proc_dir));
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        errno = 0;
+        ret = get_next_process(&iter, proc);
+        close_ret = close_process_iterator(&iter);
+        (void)close_ret;
+        free(proc);
+        if (ret != PROCESS_ITER_ERROR) {
+            _exit(EXIT_FAILURE);
+        }
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "readdir /proc");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "readdir /proc");
+    }
+    free(capture);
+    assert(report_count == 2);
+}
 #endif
 
 /**
@@ -23276,6 +23407,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_getppid_of);
 #if defined(__linux__)
     RUN_TEST(test_process_iterator_hard_read_error);
+    RUN_TEST(test_process_iterator_readdir_error_reports_once_per_streak);
     RUN_TEST(test_close_iterator_does_not_print_directly);
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
