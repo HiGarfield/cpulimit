@@ -23657,6 +23657,113 @@ static void test_process_has_other_name_tristate(void) {
 }
 
 /**
+ * @brief A successful close ends the finder's close-failure streak
+ *
+ * @note process_has_other_name() reported a failed iterator close, but a
+ *       later call whose close succeeded and whose single-PID scan found no
+ *       entry returned without clearing the streak. The next close failure
+ *       was then suppressed even though the close condition had cleared in
+ *       between. The sequence below seeds a different message first, clears
+ *       the close streak through a vanished scan with a successful close,
+ *       and expects the next close failure to be reported again. Verified by
+ *       mutation: dropping the clear suppresses the second report.
+ */
+static void test_process_has_other_name_close_streak_clears(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct seam_proc *frame;
+        int dup_result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        frame = (struct seam_proc *)malloc(sizeof(*frame));
+        if (frame == NULL) {
+            _exit(EXIT_FAILURE);
+        }
+        memset(frame, 0, sizeof(*frame));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = 1;
+        strcpy(frame[0].command, "busy");
+
+        /* Seed a different diagnostic so the first close failure prints. */
+        seam_reset();
+        seam_active = 1;
+        seam_init_fails = 1;
+        (void)find_process_by_name("busy");
+
+        seam_init_fails = 0;
+        seam_push_frame(frame, 1);
+        seam_close_fails = 1;
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+
+        /* A vanished scan whose close succeeds must end the close streak. */
+        seam_reset();
+        seam_active = 1;
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+
+        seam_reset();
+        seam_active = 1;
+        seam_push_frame(frame, 1);
+        seam_close_fails = 1;
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+
+        seam_active = 0;
+        seam_reset();
+        free(frame);
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "Failed to close process iterator");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "Failed to close process iterator");
+    }
+    free(capture);
+    assert(report_count == 2);
+}
+
+/**
  * @brief A helper fork failure must not kill unrelated group members
  *
  * @note multi_process_busy used kill(0, SIGKILL), which targets the whole
@@ -23776,6 +23883,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);
     RUN_TEST(test_find_by_name_reports_distinct_errors_in_one_streak);
     RUN_TEST(test_process_has_other_name_tristate);
+    RUN_TEST(test_process_has_other_name_close_streak_clears);
     RUN_TEST(test_find_by_name_streak_clears_after_partial_scan);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);

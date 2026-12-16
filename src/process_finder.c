@@ -489,6 +489,9 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     }
     /* No matching entry means the PID vanished: the name is unverified. */
     if (scan_rc != 0) {
+        if (close_rc == 0) {
+            clear_finder_diagnostic_streak();
+        }
         return -1;
     }
     if (close_rc != 0) {
