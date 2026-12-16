@@ -8485,6 +8485,15 @@ static void test_limiter_run_command_mode_nonexistent(void) {
 #define COUNT_CHILD_ARG "--cpulimit-test-count-child"
 
 /**
+ * @brief Internal argv marker turning this binary into a process that stays
+ *        alive until killed
+ *
+ * Used by the iterator truncation test, which needs a process whose argv[0]
+ * is a controlled long string and which must not exit before inspection.
+ */
+#define PAUSE_CHILD_ARG "--cpulimit-test-pause-child"
+
+/**
  * @brief How many 10 ms slots it lingers, so a duplicate shows up.
  */
 #define COUNT_LINGER_SLOTS 30
@@ -8544,6 +8553,17 @@ static void count_forward_delivery(int sig) {
 static int run_exit_child(const char *code_arg) {
     int code = atoi(code_arg);
     _exit(code);
+}
+
+/**
+ * @brief Wait until killed, used as a process with a controlled argv[0]
+ *
+ * @return Never returns.
+ */
+static void run_pause_child(void) {
+    for (;;) {
+        pause();
+    }
 }
 
 /**
@@ -8909,6 +8929,127 @@ static int run_sigcount_child(const char *ready_path) {
     }
 
     return (int)sigint_delivery_count;
+}
+
+/**
+ * @brief Start this binary with a controlled argv[0]
+ *
+ * @param fake_argv0 argv[0] the child process must report.
+ * @return PID of the child.
+ */
+static pid_t spawn_pause_child(char *fake_argv0) {
+    pid_t child;
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        char marker[] = PAUSE_CHILD_ARG;
+        char *child_argv[3];
+
+        child_argv[0] = fake_argv0;
+        child_argv[1] = marker;
+        child_argv[2] = NULL;
+        execv(argv0, child_argv);
+        _exit(127);
+    }
+    return child;
+}
+
+/**
+ * @brief Read one process's command through the public iterator API
+ *
+ * @param pid PID to inspect.
+ * @param proc Heap-allocated destination structure.
+ * @return 0 when the process was read, -1 otherwise.
+ */
+static int read_process_command(pid_t pid, struct process *proc) {
+    struct process_iterator iter;
+    struct process_filter filter;
+    int ret;
+
+    memset(&filter, 0, sizeof(filter));
+    filter.pid = pid;
+    filter.include_children = 0;
+    filter.read_cmd = 1;
+    if (init_process_iterator(&iter, &filter) != 0) {
+        return -1;
+    }
+    ret = get_next_process(&iter, proc);
+    assert(close_process_iterator(&iter) == 0);
+    return ret == 0 ? 0 : -1;
+}
+
+/**
+ * @brief Command capture preserves a maximum-length argv[0] and flags longer
+ *
+ * @note The FreeBSD iterator passed kvm_getargv() one byte fewer than the
+ *       command buffer, so it could neither keep a maximum-length argv[0]
+ *       intact nor recognise a longer one that kvm_getargv() truncated. Spawn
+ *       this binary with both lengths and read each back through the process
+ *       iterator: the shorter name must survive unchanged without the
+ *       truncated flag, and the longer one must be cut and flagged.
+ */
+static void test_process_iterator_command_truncation(void) {
+    const struct timespec poll_wait = {0, 10000000L};
+    char *ok_name, *long_name;
+    struct process *proc;
+    pid_t child;
+    int attempt, found_ok, found_long, ret;
+    size_t name_len;
+
+    ok_name = (char *)malloc((size_t)CMD_BUFF_SIZE + 1);
+    long_name = (char *)malloc((size_t)CMD_BUFF_SIZE + 2);
+    proc = (struct process *)malloc(sizeof(*proc));
+    assert(ok_name != NULL);
+    assert(long_name != NULL);
+    assert(proc != NULL);
+
+    name_len = (size_t)CMD_BUFF_SIZE - 1;
+    memset(ok_name, 'Q', name_len);
+    ok_name[name_len] = '\0';
+    memset(long_name, 'Q', name_len + 1);
+    long_name[name_len + 1] = '\0';
+
+    found_ok = 0;
+    child = spawn_pause_child(ok_name);
+    for (attempt = 0; attempt < 500 && !found_ok; attempt++) {
+        ret = read_process_command(child, proc);
+        if (ret == 0 && proc->command[0] == 'Q' &&
+            strlen(proc->command) == name_len) {
+            found_ok = 1;
+        } else {
+            sleep_timespec(&poll_wait);
+        }
+    }
+    if (found_ok) {
+        assert(proc->command_truncated == 0);
+        assert(strcmp(proc->command, ok_name) == 0);
+    }
+    kill_and_wait(child, SIGKILL);
+
+    found_long = 0;
+    child = spawn_pause_child(long_name);
+    for (attempt = 0; attempt < 500 && !found_long; attempt++) {
+        ret = read_process_command(child, proc);
+        if (ret == 0 && proc->command[0] == 'Q' && proc->command_truncated) {
+            found_long = 1;
+        } else {
+            sleep_timespec(&poll_wait);
+        }
+    }
+    if (found_long) {
+        assert(strlen(proc->command) == (size_t)CMD_BUFF_SIZE - 1);
+        assert(strncmp(proc->command, long_name, name_len) == 0);
+    }
+    kill_and_wait(child, SIGKILL);
+
+    free(proc);
+    free(long_name);
+    free(ok_name);
+    assert(found_ok == 1);
+    assert(found_long == 1);
 }
 
 /**
@@ -23404,6 +23545,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_multiple);
     RUN_TEST(test_process_iterator_all);
     RUN_TEST(test_process_iterator_read_command);
+    RUN_TEST(test_process_iterator_command_truncation);
     RUN_TEST(test_process_iterator_getppid_of);
 #if defined(__linux__)
     RUN_TEST(test_process_iterator_hard_read_error);
@@ -24518,6 +24660,11 @@ int main(int argc, char *argv[]) {
 
     if (argc == 4 && strcmp(argv[1], COUNT_CHILD_ARG) == 0) {
         return run_count_child(argv[2], atoi(argv[3]));
+    }
+
+    if (argc == 2 && strcmp(argv[1], PAUSE_CHILD_ARG) == 0) {
+        run_pause_child();
+        return EXIT_SUCCESS;
     }
 
     /* Allocate the seam storage before any test can fork. */

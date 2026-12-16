@@ -199,7 +199,7 @@ int init_process_iterator(struct process_iterator *iter,
 static int kinfo_proc_to_proc(kvm_t *kvm_descriptor, struct kinfo_proc *kproc,
                               struct process *proc, int read_cmd) {
     char **args;
-    int len_max;
+    int argv_buf_size;
     if (kproc == NULL || proc == NULL) {
         return -1;
     }
@@ -212,17 +212,21 @@ static int kinfo_proc_to_proc(kvm_t *kvm_descriptor, struct kinfo_proc *kproc,
     if (!read_cmd) {
         return 0;
     }
-    len_max = (int)(sizeof(proc->command) - 1);
+    /*
+     * One byte beyond the command buffer distinguishes a maximum-length
+     * argv[0] from a longer one that kvm_getargv() cut short.
+     */
+    argv_buf_size = (int)sizeof(proc->command) + 1;
     errno = 0;
-    args = kvm_getargv(kvm_descriptor, kproc, len_max);
+    args = kvm_getargv(kvm_descriptor, kproc, argv_buf_size);
     if (args == NULL || args[0] == NULL) {
         return classify_kvm_read_error(kvm_descriptor);
     }
-    if (strlen(args[0]) >= (size_t)len_max) {
+    if (strlen(args[0]) >= sizeof(proc->command)) {
         proc->command_truncated = 1;
     }
-    strncpy(proc->command, args[0], (size_t)len_max);
-    proc->command[len_max] = '\0';
+    strncpy(proc->command, args[0], sizeof(proc->command) - 1);
+    proc->command[sizeof(proc->command) - 1] = '\0';
     if (proc->command[0] == '\0') {
         return -1;
     }
