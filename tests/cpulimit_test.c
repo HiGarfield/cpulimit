@@ -24255,6 +24255,103 @@ static void test_process_has_other_name_close_streak_clears(void) {
 }
 
 /**
+ * @brief A clean name lookup must not clear the verification streak
+ *
+ * @note A non-lazy -e watch resolves the target before verifying that its
+ *       PID still carries the expected name. The verification scan can fail
+ *       on every round while the name scan succeeds every round. Both lookups
+ *       used one shared finder diagnostic streak, so the successful name scan
+ *       cleared the verification failure after each round and the same line
+ *       was repeated forever. Each lookup must own its streak: one persistent
+ *       verification failure yields one report until it clears.
+ *
+ *       The seam serves the same matching frame for every name scan and fails
+ *       every single-PID scan, which is the verification lookup. Verified by
+ *       mutation: sharing one streak produces three reports.
+ */
+static void test_finder_diagnostic_streaks_are_independent(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct seam_proc *frame;
+        int dup_result, round;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        frame = (struct seam_proc *)malloc(sizeof(*frame));
+        assert(frame != NULL);
+        memset(frame, 0, sizeof(*frame));
+        frame[0].pid = (pid_t)SEAM_TARGET_PID;
+        frame[0].ppid = 1;
+        strcpy(frame[0].command, "busy");
+        seam_reset();
+        seam_push_frame(frame, 1);
+        free(frame);
+
+        seam_active = 1;
+        seam_repeat_last = 1;
+        seam_single_pid_scan_fails = 1;
+        for (round = 0; round < 3; round++) {
+            (void)find_process_by_name("busy");
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+        }
+        seam_single_pid_scan_fails = 0;
+        seam_repeat_last = 0;
+        seam_active = 0;
+        seam_reset();
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "Failed to read process name for verification");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "Failed to read process name for verification");
+    }
+    free(capture);
+    assert(report_count == 1);
+}
+
+/**
  * @brief A helper fork failure must not kill unrelated group members
  *
  * @note multi_process_busy used kill(0, SIGKILL), which targets the whole
@@ -24410,6 +24507,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_reports_distinct_errors_in_one_streak);
     RUN_TEST(test_process_has_other_name_tristate);
     RUN_TEST(test_process_has_other_name_close_streak_clears);
+    RUN_TEST(test_finder_diagnostic_streaks_are_independent);
     RUN_TEST(test_find_by_name_streak_clears_after_partial_scan);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
