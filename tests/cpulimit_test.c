@@ -24363,12 +24363,47 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
  *       dispatches one call per module and stays under the clang-tidy
  *       readability-function-size threshold; see run_cli_tests().
  */
+/**
+ * @brief Invalid PIDs reported by a scan must not count as name matches
+ *
+ * @note process_name_has_non_init_match() uses the result to decide whether
+ *       a name may be refused as init-only. PID 0 and negative entries are
+ *       not real processes and must be ignored just like PID 1.
+ */
+static void test_process_name_scan_skips_invalid_pids(void) {
+    struct seam_proc *frames =
+        (struct seam_proc *)malloc(3 * sizeof(struct seam_proc));
+    int result;
+
+    assert(frames != NULL);
+    memset(frames, 0, 3 * sizeof(*frames));
+    frames[0].pid = 0;
+    frames[0].ppid = 1;
+    strcpy(frames[0].command, "busy");
+    frames[1].pid = -9;
+    frames[1].ppid = 1;
+    strcpy(frames[1].command, "busy");
+    frames[2].pid = 1;
+    frames[2].ppid = 0;
+    strcpy(frames[2].command, "busy");
+
+    seam_reset();
+    seam_push_frame(frames, 3);
+    seam_active = 1;
+    result = process_name_has_non_init_match("busy");
+    seam_active = 0;
+    seam_reset();
+    free(frames);
+    assert(result == 0);
+}
+
 static void run_process_finder_module_tests(void) {
     printf("\n=== PROCESS_FINDER MODULE TESTS ===\n");
     RUN_TEST(test_process_finder_find_by_pid);
     RUN_TEST(test_process_finder_find_by_pid_reports_eacces);
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
     RUN_TEST(test_find_by_name_skips_truncated_command);
+    RUN_TEST(test_process_name_scan_skips_invalid_pids);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);
     RUN_TEST(test_find_by_name_rejects_partial_scan);
     RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);

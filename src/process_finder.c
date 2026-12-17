@@ -173,7 +173,7 @@ int process_name_has_non_init_match(const char *process_name) {
         return -1;
     }
     while (found == 0 && (scan_rc = get_next_process(&iter, proc)) == 0) {
-        if (proc->pid != 1 &&
+        if (proc->pid > 1 &&
             process_name_matches_cmd(process_name, proc->command,
                                      proc->command_truncated)) {
             found = 1;
@@ -309,8 +309,8 @@ pid_t find_process_by_name(const char *process_name) {
     }
 
     while ((scan_rc = get_next_process(&iter, proc)) == 0) {
-        /* Never select PID 1 by name; cli.c reports that once. */
-        if (proc->pid == 1) {
+        /* Never select PID 1 or an invalid non-positive PID by name. */
+        if (proc->pid <= 1) {
             continue;
         }
         if (process_name_matches_cmd(process_name, proc->command,
