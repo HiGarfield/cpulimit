@@ -60,6 +60,10 @@
 static void kill_and_reap_child(pid_t child_pid) {
     pid_t wait_result;
 
+    /* Never signal or reap PID 1 or an invalid PID. */
+    if (child_pid <= 1) {
+        return;
+    }
     kill(child_pid, SIGKILL);
     do {
         wait_result = waitpid(child_pid, NULL, 0);

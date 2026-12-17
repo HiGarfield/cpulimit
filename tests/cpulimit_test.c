@@ -24864,6 +24864,47 @@ static void run_limiter_module_tests(void) {
  *       dispatches one call per module and stays under the clang-tidy
  *       readability-function-size threshold; see run_cli_tests().
  */
+/**
+ * @brief Direct child cleanup paths must never signal PID 1
+ *
+ * @note recover_child_on_clock_error() and kill_and_reap_child() call kill()
+ *       directly instead of going through signal_command(). Invalid child
+ *       PIDs must be skipped before either path reaches kill() or waitpid().
+ */
+static void test_direct_kills_ignore_pid_one(void) {
+    struct cpulimit_cfg cfg;
+    int sync_pipe[2];
+    int rc, assert_rc;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.verbose = 0;
+
+    seam_reset();
+    seam_active = 1;
+    seam_clock_fails = 1;
+    test_mute_output();
+    rc = collect_child_exit_status((pid_t)1, &cfg, 0);
+    test_unmute_output();
+    seam_clock_fails = 0;
+    assert(rc == EXIT_FAILURE);
+    assert(seam_signal_count == 0);
+
+    assert_rc = pipe(sync_pipe);
+    assert(assert_rc == 0);
+    assert_rc = close(sync_pipe[1]);
+    assert(assert_rc == 0);
+    seam_reset();
+    seam_active = 1;
+    test_mute_output();
+    rc = wait_for_child_exec((pid_t)1, sync_pipe[0]);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    assert(rc == -1);
+    assert(seam_signal_count == 0);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -24878,6 +24919,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_seam_quit_while_pid_mode_retries);
     RUN_TEST(test_resume_warning_gate_counts_severity_levels);
     RUN_TEST(test_resume_gate_silent_without_verbose);
+    RUN_TEST(test_direct_kills_ignore_pid_one);
 }
 
 /**

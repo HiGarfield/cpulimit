@@ -58,6 +58,10 @@
 static void recover_child_on_clock_error(pid_t child_pid,
                                          const struct cpulimit_cfg *cfg) {
     pid_t waited;
+    /* Never signal or reap PID 1 or an invalid PID. */
+    if (child_pid <= 1) {
+        return;
+    }
     kill(child_pid, SIGCONT);
     signal_command(child_pid, SIGKILL, cfg->verbose);
     do {
