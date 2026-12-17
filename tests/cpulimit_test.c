@@ -21877,6 +21877,125 @@ static void test_process_set_unknown_start_survives_cpu_reset(void) {
     free(frame);
 }
 
+/**
+ * @brief Non-positive and PID 1 members must never be tracked or signalled
+ *
+ * @note PID 0 and negative PIDs are invalid, and kill(0, sig) or
+ *       kill(-pid, sig) addresses process groups rather than one process.
+ *       A scan that yields them must drop them, and signals must skip them
+ *       whether they came from the scan or from an externally built set.
+ */
+static void test_process_set_skips_invalid_pids(void) {
+    struct process_set proc_set, empty_set;
+    struct seam_proc *frames =
+        (struct seam_proc *)malloc(4 * sizeof(struct seam_proc));
+    struct process *members[4];
+    const pid_t valid = 4252, valid_signal = 4253;
+    int i, assert_rc, before, after;
+
+    assert(frames != NULL);
+    memset(frames, 0, 4 * sizeof(*frames));
+    frames[0].pid = 0;
+    frames[0].ppid = 1;
+    frames[0].start_time = 50.0;
+    frames[1].pid = -7;
+    frames[1].ppid = 1;
+    frames[1].start_time = 50.0;
+    frames[2].pid = 1;
+    frames[2].ppid = 0;
+    frames[2].start_time = 50.0;
+    frames[3].pid = valid;
+    frames[3].ppid = 1;
+    frames[3].start_time = 50.0;
+    strcpy(frames[3].command, "busy");
+
+    seam_reset();
+    seam_push_frame(frames, 4);
+    seam_active = 1;
+    assert_rc = init_process_set(&proc_set, 0, 0, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
+    assert(process_set_member_count(&proc_set) == 1);
+    assert(find_in_process_table(proc_set.proc_table, 0) == NULL);
+    assert(find_in_process_table(proc_set.proc_table, -7) == NULL);
+    assert(find_in_process_table(proc_set.proc_table, 1) == NULL);
+    assert(find_in_process_table(proc_set.proc_table, valid) != NULL);
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    seam_active = 0;
+    seam_reset();
+    free(frames);
+
+    memset(&proc_set, 0, sizeof(proc_set));
+    proc_set.proc_list = (struct list *)malloc(sizeof(*proc_set.proc_list));
+    assert(proc_set.proc_list != NULL);
+    init_list(proc_set.proc_list);
+    proc_set.stopped_pids =
+        (struct list *)malloc(sizeof(*proc_set.stopped_pids));
+    assert(proc_set.stopped_pids != NULL);
+    init_list(proc_set.stopped_pids);
+
+    for (i = 0; i < 4; i++) {
+        members[i] = (struct process *)malloc(sizeof(struct process));
+        assert(members[i] != NULL);
+        memset(members[i], 0, sizeof(*members[i]));
+        members[i]->ppid = 1;
+        members[i]->start_time = 50.0;
+        strcpy(members[i]->command, "busy");
+        if (i == 0) {
+            members[i]->pid = 0;
+        } else if (i == 1) {
+            members[i]->pid = -7;
+        } else if (i == 2) {
+            members[i]->pid = 1;
+        } else {
+            members[i]->pid = valid_signal;
+        }
+        assert(add_list_elem(proc_set.proc_list, members[i]) != NULL);
+    }
+
+    seam_reset();
+    seam_active = 1;
+    seam_start_time_default = 50.0;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    for (i = 0; i < (int)seam_signal_count; i++) {
+        assert(seam_signals[i].pid > 1);
+    }
+    before = (int)seam_signal_count;
+    process_set_send_signal(&proc_set, SIGCONT, 0);
+    for (i = before; i < (int)seam_signal_count; i++) {
+        assert(seam_signals[i].pid > 1);
+    }
+    destroy_list(proc_set.proc_list);
+    free(proc_set.proc_list);
+    destroy_list(proc_set.stopped_pids);
+    free(proc_set.stopped_pids);
+
+    memset(&empty_set, 0, sizeof(empty_set));
+    empty_set.proc_list = (struct list *)malloc(sizeof(*empty_set.proc_list));
+    assert(empty_set.proc_list != NULL);
+    init_list(empty_set.proc_list);
+    empty_set.stopped_pids =
+        (struct list *)malloc(sizeof(*empty_set.stopped_pids));
+    assert(empty_set.stopped_pids != NULL);
+    init_list(empty_set.stopped_pids);
+    assert(record_stopped_pid(&empty_set, 0, UNKNOWN_START_TIME) == 0);
+    assert(record_stopped_pid(&empty_set, -7, UNKNOWN_START_TIME) == 0);
+    assert(record_stopped_pid(&empty_set, 1, UNKNOWN_START_TIME) == 0);
+
+    before = (int)seam_signal_count;
+    assert_rc = process_set_send_signal(&empty_set, SIGCONT, 0);
+    assert(assert_rc == 0);
+    after = (int)seam_signal_count;
+    assert(after == before);
+    assert(empty_set.stopped_pids->count == 0);
+    seam_active = 0;
+    seam_reset();
+    destroy_list(empty_set.proc_list);
+    free(empty_set.proc_list);
+    destroy_list(empty_set.stopped_pids);
+    free(empty_set.stopped_pids);
+}
+
 static void run_process_set_module_tests(void) {
     printf("\n=== PROCESS_SET MODULE TESTS ===\n");
     RUN_TEST(test_process_set_cpu_usage);
@@ -21903,6 +22022,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_keeps_suspension_flag_on_reuse);
     RUN_TEST(test_process_set_keeps_unknown_start_time_fail_closed);
     RUN_TEST(test_process_set_unknown_start_survives_cpu_reset);
+    RUN_TEST(test_process_set_skips_invalid_pids);
     RUN_TEST(test_process_set_keeps_stopped_record_when_identity_unreadable);
     RUN_TEST(test_process_set_clears_suspension_flag_on_known_reuse);
     RUN_TEST(test_process_set_resumes_stopped_on_loop_exit);

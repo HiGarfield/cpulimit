@@ -228,8 +228,8 @@ struct stopped_pid_record {
  * @note PID 1 is dropped without a signal instead.
  */
 static int undo_unrecorded_suspension(pid_t pid, double start_time) {
-    /* Never signal PID 1, even to undo a suspension. */
-    if (pid == 1) {
+    /* Never signal PID 1 or a non-positive PID, even to undo a suspension. */
+    if (pid <= 1) {
         return RECORD_STOPPED_RESUMED;
     }
     if (!start_time_matches(start_time, UNKNOWN_START_TIME)) {
@@ -321,8 +321,8 @@ int resume_stopped_pids(struct process_set *proc_set, int verbose) {
         pid_t pid = rec->pid;
         int keep_record = 0;
         next_node = node->next;
-        /* Never signal PID 1, even for a deferred resume. */
-        if (pid == 1) {
+        /* Never signal PID 1 or a non-positive PID, even on a resume. */
+        if (pid <= 1) {
             destroy_list_node(proc_set->stopped_pids, node);
             continue;
         }
@@ -550,8 +550,8 @@ int update_process_set(struct process_set *proc_set) {
         if (scan_proc->pid == self_pid) {
             continue;
         }
-        /* Never track PID 1 on any platform or in any mode. */
-        if (scan_proc->pid == 1) {
+        /* Never track PID 1 or any invalid non-positive PID. */
+        if (scan_proc->pid <= 1) {
             continue;
         }
         /* A recycled target PID empties the group for re-resolution. */
@@ -811,8 +811,8 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
         }
         proc = (struct process *)node->data;
         pid = proc->pid;
-        /* Never signal PID 1, even for a set built outside a scan. */
-        if (pid == 1) {
+        /* Never signal PID 1 or an invalid PID outside a scan either. */
+        if (pid <= 1) {
             node = next_node;
             continue;
         }
