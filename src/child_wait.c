@@ -99,6 +99,10 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
     int kill_sent = 0;
     struct timespec start_time;
 
+    /* Never wait on PID 1 or an invalid PID. */
+    if (child_pid <= 1) {
+        return EXIT_FAILURE;
+    }
     if (get_current_time(&start_time) != 0) {
         perror("get_current_time");
         recover_child_on_clock_error(child_pid, cfg);

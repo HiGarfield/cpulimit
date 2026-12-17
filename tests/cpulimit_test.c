@@ -25003,6 +25003,37 @@ static void test_direct_kills_ignore_pid_one(void) {
     assert(seam_signal_count == 0);
 }
 
+/**
+ * @brief collect_child_exit_status() must not wait on PID 1 or invalid PIDs
+ *
+ * @note The clock-failure cleanup and exec-sync paths skip invalid child PIDs
+ *       before waitpid(), but the normal entry to collect_child_exit_status()
+ *       still called waitpid(child_pid) directly. PID 1 always answers ECHILD
+ *       and a non-positive PID waits on the caller's own process group or any
+ *       child, so an invalid value could reap an unrelated child. The waitpid
+ *       seam records the call: PID 1 must be rejected before any wait.
+ *       Verified by mutation: removing the entry guard makes the seam record
+ *       one waitpid call.
+ */
+static void test_child_wait_skips_invalid_child_pid(void) {
+    struct cpulimit_cfg cfg;
+    int rc;
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.verbose = 0;
+
+    seam_reset();
+    seam_active = 1;
+    seam_hook_waitpid = 1;
+    rc = collect_child_exit_status((pid_t)1, &cfg, 0);
+    assert(rc == EXIT_FAILURE);
+    assert(seam_waitpid_calls == 0);
+    seam_hook_waitpid = 0;
+    seam_active = 0;
+    seam_reset();
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -25018,6 +25049,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_resume_warning_gate_counts_severity_levels);
     RUN_TEST(test_resume_gate_silent_without_verbose);
     RUN_TEST(test_direct_kills_ignore_pid_one);
+    RUN_TEST(test_child_wait_skips_invalid_child_pid);
 }
 
 /**
