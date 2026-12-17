@@ -448,9 +448,14 @@ static void update_existing_process_entry(struct process *proc,
         !start_time_matches(proc->start_time, scan_proc->start_time);
     if (scan_proc->cpu_time < proc->cpu_time || known_reuse) {
         int was_suspended;
+        double previous_start_time = proc->start_time;
         /* A drop in CPU time or a changed start time means PID reuse. */
         was_suspended = proc->suspended_by_us;
         memcpy(proc, scan_proc, sizeof(*proc));
+        /* Never replace an unreadable identity with a later reading. */
+        if (!known_reuse) {
+            proc->start_time = previous_start_time;
+        }
         proc->cpu_usage = -1;
         proc->cpu_time_ts = *now;
         /* Only a CPU-time reset can still be the same suspended process. */

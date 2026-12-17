@@ -21787,6 +21787,96 @@ static void test_init_process_set_checks_resolved_identity(void) {
     free(frame);
 }
 
+/**
+ * @brief An unreadable start time must survive a CPU-time reset either way
+ *
+ * @note The reset branch copies the whole fresh snapshot over the tracked
+ *       record. That used to fill in a newly readable start time after an
+ *       earlier scan could not read it, and to discard a known identity when
+ *       the new scan was unreadable. Both let a recycled PID pass the SIGSTOP
+ *       identity check or strand a real member.
+ */
+static void test_process_set_unknown_start_survives_cpu_reset(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = 4251;
+    const double base = 1000.0, later = 2000.0;
+    const struct process *tracked;
+    int assert_rc, stop_before, stop_after;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 100.0;
+    frame[0].start_time = UNKNOWN_START_TIME;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+    assert(start_time_matches(tracked->start_time, UNKNOWN_START_TIME));
+
+    /* CPU time drops (the reset branch) and the scan now reports a start. */
+    frame[0].cpu_time = 10.0;
+    frame[0].start_time = later;
+    seam_push_frame(frame, 1);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+    assert(start_time_matches(tracked->start_time, UNKNOWN_START_TIME));
+
+    stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGSTOP);
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = later;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGSTOP);
+    assert(stop_after == stop_before);
+
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    seam_reset();
+    seam_active = 1;
+    frame[0].cpu_time = 100.0;
+    frame[0].start_time = base;
+    seam_push_frame(frame, 1);
+    assert_rc = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+
+    /* The same reset branch must not drop a known identity on an unreadable
+     * scan. */
+    frame[0].cpu_time = 10.0;
+    frame[0].start_time = UNKNOWN_START_TIME;
+    seam_push_frame(frame, 1);
+    assert_rc = update_process_set(&proc_set);
+    assert(assert_rc == 0);
+    assert(start_time_matches(tracked->start_time, base));
+
+    stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGSTOP);
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = base;
+    process_set_send_signal(&proc_set, SIGSTOP, 0);
+    stop_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGSTOP);
+    assert(stop_after == stop_before + 1);
+
+    seam_active = 0;
+    seam_reset();
+    assert_rc = close_process_set(&proc_set);
+    assert(assert_rc == 0);
+    free(frame);
+}
+
 static void run_process_set_module_tests(void) {
     printf("\n=== PROCESS_SET MODULE TESTS ===\n");
     RUN_TEST(test_process_set_cpu_usage);
@@ -21812,6 +21902,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_entry_resets_on_reuse_and_backward_clock);
     RUN_TEST(test_process_set_keeps_suspension_flag_on_reuse);
     RUN_TEST(test_process_set_keeps_unknown_start_time_fail_closed);
+    RUN_TEST(test_process_set_unknown_start_survives_cpu_reset);
     RUN_TEST(test_process_set_keeps_stopped_record_when_identity_unreadable);
     RUN_TEST(test_process_set_clears_suspension_flag_on_known_reuse);
     RUN_TEST(test_process_set_resumes_stopped_on_loop_exit);
