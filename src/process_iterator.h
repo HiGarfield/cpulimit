@@ -401,6 +401,18 @@ pid_t getppid_of(pid_t pid);
 int process_matches_filter(pid_t pid, const struct process_filter *filter);
 
 /**
+ * @brief Compare two process start times for approximate equality.
+ *
+ * @param a First start time, or UNKNOWN_START_TIME.
+ * @param b Second start time, or UNKNOWN_START_TIME.
+ * @return 1 when the readings are approximately equal, 0 otherwise.
+ *
+ * @note Shared by PID-reuse checks so both use one definition of "same
+ *       process". Callers must handle UNKNOWN_START_TIME themselves.
+ */
+int start_time_matches(double a, double b);
+
+/**
  * @brief Read the start time of one process.
  *
  * @param pid PID to query.

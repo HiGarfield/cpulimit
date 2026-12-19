@@ -29,43 +29,18 @@
 #include "list.h"
 #include "process_iterator.h"
 #include "process_table.h"
+#include "signal_report.h"
+#include "stopped_pids.h"
 #include "time_util.h"
 #include "util.h"
 
 #include <errno.h>
-#include <float.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/param.h>
 #include <unistd.h>
-
-/**
- * @brief Compare two process start times for approximate equality.
- *
- * @param a First start time, or UNKNOWN_START_TIME.
- * @param b Second start time, or UNKNOWN_START_TIME.
- * @return 1 when the readings are approximately equal, 0 otherwise.
- *
- * @note Shared by PID-reuse checks so both use one definition of "same
- *       process". Callers must handle UNKNOWN_START_TIME themselves.
- */
-int start_time_matches(double a, double b) {
-    double diff = a - b;
-    double scale = a < 0.0 ? -a : a;
-    double other = b < 0.0 ? -b : b;
-    double tol;
-    if (other > scale) {
-        scale = other;
-    }
-    /* Scale the tolerance so a one-ULP drift still compares equal. */
-    tol = DBL_EPSILON * scale;
-    if (tol < DBL_EPSILON) {
-        tol = DBL_EPSILON;
-    }
-    return diff >= -tol && diff <= tol;
-}
 
 /**
  * @def PROCESS_TABLE_HASHSIZE
@@ -210,43 +185,6 @@ static struct process *process_dup(const struct process *proc) {
     return new_proc;
 }
 
-/* A suspension record: PID, start time and a warning flag. */
-struct stopped_pid_record {
-    pid_t pid;
-    double start_time;
-    int warned;
-};
-
-/**
- * @brief Undo a suspension that could not be recorded.
- *
- * @param pid PID that received SIGSTOP.
- * @param start_time Start time of the suspended process, or
- *        UNKNOWN_START_TIME.
- * @return RECORD_STOPPED_RESUMED or RECORD_STOPPED_STILL_STOPPED.
- *
- * @note PID 1 is dropped without a signal instead.
- */
-static int undo_unrecorded_suspension(pid_t pid, double start_time) {
-    /* Never signal PID 1 or a non-positive PID, even to undo a suspension. */
-    if (pid <= 1) {
-        return RECORD_STOPPED_RESUMED;
-    }
-    if (!start_time_matches(start_time, UNKNOWN_START_TIME)) {
-        double current;
-        current = get_process_start_time(pid);
-        /* A different known owner means the suspended process is gone. */
-        if (!start_time_matches(current, UNKNOWN_START_TIME) &&
-            !start_time_matches(current, start_time)) {
-            return RECORD_STOPPED_RESUMED;
-        }
-    }
-    if (kill(pid, SIGCONT) != 0 && errno != ESRCH) {
-        return RECORD_STOPPED_STILL_STOPPED;
-    }
-    return RECORD_STOPPED_RESUMED;
-}
-
 /**
  * @brief Record a member that was just suspended with SIGSTOP.
  *
@@ -258,44 +196,13 @@ static int undo_unrecorded_suspension(pid_t pid, double start_time) {
  *
  * @note With no suspended-PID list the suspension is undone at once.
  */
-
 int record_stopped_pid(struct process_set *proc_set, pid_t pid,
                        double start_time) {
-    struct stopped_pid_record *rec;
-    struct list_node *node;
-
-    if (proc_set == NULL || proc_set->stopped_pids == NULL) {
-        return undo_unrecorded_suspension(pid, start_time);
+    if (proc_set == NULL) {
+        return stopped_pids_record(NULL, pid, start_time);
     }
-
-    for (node = first_list_node(proc_set->stopped_pids); node != NULL;
-         node = node->next) {
-        rec = (struct stopped_pid_record *)node->data;
-        if (rec != NULL && rec->pid == pid) {
-            /* An unreadable update cannot invalidate a known identity. */
-            if (!start_time_matches(start_time, UNKNOWN_START_TIME) ||
-                start_time_matches(rec->start_time, UNKNOWN_START_TIME)) {
-                rec->start_time = start_time;
-            }
-            return 0;
-        }
-    }
-    rec = (struct stopped_pid_record *)malloc(sizeof(*rec));
-    if (rec != NULL) {
-        rec->pid = pid;
-        rec->start_time = start_time;
-        rec->warned = 0;
-        if (add_list_elem(proc_set->stopped_pids, rec) != NULL) {
-            return 0;
-        }
-        free(rec);
-    }
-    /* Undo an unrecordable suspension at once so the member is not stranded. */
-    return undo_unrecorded_suspension(pid, start_time);
+    return stopped_pids_record(proc_set->stopped_pids, pid, start_time);
 }
-
-static void warn_signal_failure(int sig, pid_t pid, int err, int verbose,
-                                int may_remain_stopped);
 
 /**
  * @brief Resume recorded PIDs that have left the group.
@@ -309,56 +216,11 @@ static void warn_signal_failure(int sig, pid_t pid, int err, int verbose,
  *       are dropped without a signal. Safe on NULL or unallocated state.
  */
 int resume_stopped_pids(struct process_set *proc_set, int verbose) {
-    struct list_node *node, *next_node;
-    int failed = 0;
-    if (proc_set == NULL || proc_set->stopped_pids == NULL) {
+    if (proc_set == NULL) {
         return 0;
     }
-    for (node = first_list_node(proc_set->stopped_pids); node != NULL;
-         node = next_node) {
-        struct stopped_pid_record *rec =
-            (struct stopped_pid_record *)node->data;
-        pid_t pid = rec->pid;
-        int keep_record = 0;
-        next_node = node->next;
-        /* Never signal PID 1 or a non-positive PID, even on a resume. */
-        if (pid <= 1) {
-            destroy_list_node(proc_set->stopped_pids, node);
-            continue;
-        }
-        /* Current members are resumed by the regular SIGCONT round. */
-        if (find_process_in_list_by_pid(proc_set->proc_list, pid) == NULL) {
-            int resumed = 1;
-            /* Recheck the start time so a recycled PID is not resumed. */
-            if (!start_time_matches(rec->start_time, UNKNOWN_START_TIME)) {
-                double current = get_process_start_time(pid);
-                /* A changed start time proves the PID owner was replaced. */
-                if (!start_time_matches(current, UNKNOWN_START_TIME) &&
-                    !start_time_matches(current, rec->start_time)) {
-                    resumed = 0;
-                }
-            }
-            /* Keep the record on a non-ESRCH failure for a later retry. */
-            if (resumed && kill(pid, SIGCONT) != 0) {
-                int err = errno;
-                /* Warn once for a retained record. */
-                warn_signal_failure(SIGCONT, pid, err, verbose && !rec->warned,
-                                    1);
-                rec->warned = 1;
-                if (err != ESRCH) {
-                    failed++;
-                    keep_record = 1;
-                }
-            }
-        } else {
-            /* The regular round owns this record until its SIGCONT succeeds. */
-            keep_record = 1;
-        }
-        if (!keep_record) {
-            destroy_list_node(proc_set->stopped_pids, node);
-        }
-    }
-    return failed;
+    return stopped_pids_resume_departed(proc_set->stopped_pids,
+                                        proc_set->proc_list, verbose);
 }
 
 /**
@@ -371,45 +233,9 @@ int resume_stopped_pids(struct process_set *proc_set, int verbose) {
  *       later resume could reach an unrelated process.
  */
 void forget_stopped_pid(struct process_set *proc_set, pid_t pid) {
-    struct list_node *node, *next_node;
-    if (proc_set == NULL || proc_set->stopped_pids == NULL) {
-        return;
+    if (proc_set != NULL) {
+        stopped_pids_forget(proc_set->stopped_pids, pid);
     }
-    for (node = first_list_node(proc_set->stopped_pids); node != NULL;
-         node = next_node) {
-        const struct stopped_pid_record *rec =
-            (const struct stopped_pid_record *)node->data;
-        next_node = node->next;
-        if (rec->pid != pid) {
-            continue;
-        }
-        free(node->data);
-        delete_list_node(proc_set->stopped_pids, node);
-    }
-}
-
-/**
- * @brief Find the suspension record for one PID.
- *
- * @param proc_set Set owning the records.
- * @param pid PID to find.
- * @return The record, or NULL when none exists.
- */
-static const struct stopped_pid_record *
-find_stopped_pid_record(const struct process_set *proc_set, pid_t pid) {
-    const struct list_node *node;
-    if (proc_set == NULL || proc_set->stopped_pids == NULL) {
-        return NULL;
-    }
-    for (node = first_list_node(proc_set->stopped_pids); node != NULL;
-         node = node->next) {
-        const struct stopped_pid_record *rec =
-            (const struct stopped_pid_record *)node->data;
-        if (rec != NULL && rec->pid == pid) {
-            return rec;
-        }
-    }
-    return NULL;
 }
 
 /**
@@ -705,37 +531,6 @@ size_t process_set_member_count(const struct process_set *proc_set) {
 }
 
 /**
- * @brief Report a signal that could not be delivered.
- *
- * @param sig Signal whose delivery failed.
- * @param pid Target PID.
- * @param err errno captured at the failure.
- * @param verbose Non-zero to print.
- * @param may_remain_stopped Non-zero when the member may still be stopped.
- */
-static void warn_signal_failure(int sig, pid_t pid, int err, int verbose,
-                                int may_remain_stopped) {
-    if (!verbose) {
-        return;
-    }
-    if (sig == SIGCONT && err == ESRCH) {
-        return;
-    }
-    if (sig == SIGCONT && may_remain_stopped) {
-        fprintf(
-            stderr,
-            "Warning: cannot resume PID %ld with SIGCONT: %s\n         It may remain stopped; run 'kill -CONT %ld' to recover.\n",
-            (long)pid, strerror(err), (long)pid);
-        return;
-    }
-
-    fprintf(
-        stderr,
-        "Warning: cannot send signal %d to PID %ld: %s\n         (process stays tracked but cannot be limited)\n",
-        sig, (long)pid, strerror(err));
-}
-
-/**
  * @def SIGNAL_FAILURE_BENIGN
  * @brief classify_signal_failure(): the member kept running.
  */
@@ -823,7 +618,7 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
             const struct stopped_pid_record *record;
             signal_start = get_process_start_time(pid);
             expected_start = proc->start_time;
-            record = find_stopped_pid_record(proc_set, pid);
+            record = stopped_pids_find(proc_set->stopped_pids, pid);
             /* An outstanding record names the process we suspended. */
             if (record != NULL &&
                 !start_time_matches(record->start_time, UNKNOWN_START_TIME)) {
@@ -872,8 +667,8 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
                 kind = classify_signal_failure(sig, proc, &gate,
                                                &may_remain_stopped);
                 if (!*gate) {
-                    warn_signal_failure(sig, pid, saved_errno, verbose,
-                                        may_remain_stopped);
+                    report_signal_failure(sig, pid, saved_errno, verbose,
+                                          may_remain_stopped);
                 }
                 *gate = 1;
                 /* Only a severe failure counts and can strand a member. */

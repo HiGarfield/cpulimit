@@ -79,10 +79,10 @@ SEAM_TIME_ITER_FLAGS := -Dget_current_time=cpulimit_test_get_current_time \
 SEAM_LIMIT_FLAGS := -Dlimit_process=cpulimit_test_limit_process
 SEAM_UPDATE_FLAGS := -Dupdate_process_set=cpulimit_test_update_process_set
 SEAM_STARTTIME_FLAGS := -Dget_process_start_time=cpulimit_test_get_process_start_time
-# Applied to process_set.c alone, so a test can starve one list element without
-# guessing which call it is. Everywhere else allocation stays real.
-# add_list_elem() is a project symbol no system header names, so the rename
-# compiles as C and as C++ alike.
+# Applied to process_set.c and stopped_pids.c alone, so a test can starve one
+# list element without guessing which call it is. Everywhere else allocation
+# stays real. add_list_elem() is a project symbol no system header names, so
+# the rename compiles as C and as C++ alike.
 SEAM_LIST_ELEM_FLAGS := -Dadd_list_elem=cpulimit_test_add_list_elem
 
 # Everything under src/ except the entry point.
@@ -96,7 +96,7 @@ SEAM_TIME_ITER_SRC := $(SRC)/time_util.c \
 SEAM_LIMIT_SRC := $(SRC)/limit_process.c
 SEAM_UPDATE_SRC := $(SRC)/process_set.c
 SEAM_STARTTIME_SRC := $(SRC)/process_iterator_common.c
-SEAM_LIST_ELEM_SRC := $(SRC)/process_set.c
+SEAM_LIST_ELEM_SRC := $(SRC)/process_set.c $(SRC)/stopped_pids.c
 SEAM_LOADAVG_SRC := $(SRC)/util.c
 # util.c also receives the malloc rename while keeping its own getloadavg().
 # diagnostic_streak.c allocates retained diagnostic keys and must observe the

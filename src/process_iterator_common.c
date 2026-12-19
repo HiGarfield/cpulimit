@@ -28,6 +28,7 @@
 #include "util.h"
 
 #include <errno.h>
+#include <float.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,32 @@ int classify_process_read_error(void) {
         process_read_error_reported = 0;
     }
     return result;
+}
+
+/**
+ * @brief Compare two process start times for approximate equality.
+ *
+ * @param a First start time, or UNKNOWN_START_TIME.
+ * @param b Second start time, or UNKNOWN_START_TIME.
+ * @return 1 when the readings are approximately equal, 0 otherwise.
+ *
+ * @note Shared by PID-reuse checks so both use one definition of "same
+ *       process". Callers must handle UNKNOWN_START_TIME themselves.
+ */
+int start_time_matches(double a, double b) {
+    double diff = a - b;
+    double scale = a < 0.0 ? -a : a;
+    double other = b < 0.0 ? -b : b;
+    double tol;
+    if (other > scale) {
+        scale = other;
+    }
+    /* Scale the tolerance so a one-ULP drift still compares equal. */
+    tol = DBL_EPSILON * scale;
+    if (tol < DBL_EPSILON) {
+        tol = DBL_EPSILON;
+    }
+    return diff >= -tol && diff <= tol;
 }
 
 void report_iterator_diagnostic(const char *message) {

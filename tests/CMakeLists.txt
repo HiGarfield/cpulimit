@@ -96,7 +96,8 @@ set(CPULIMIT_TEST_SEAM_LIMIT_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/limit_process.c)
 
 set(CPULIMIT_TEST_SEAM_UPDATE_DEFINERS
-    ${PROJECT_SOURCE_DIR}/src/process_set.c)
+    ${PROJECT_SOURCE_DIR}/src/process_set.c
+    ${PROJECT_SOURCE_DIR}/src/stopped_pids.c)
 
 # get_process_start_time() is defined in process_iterator_common.c, so that
 # file keeps the real implementation; every other translation unit that calls
@@ -168,11 +169,11 @@ set(CPULIMIT_TEST_SEAM_LIMIT_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_TIME_ITER}
     ${CPULIMIT_TEST_SEAM_UPDATE}
     ${CPULIMIT_TEST_SEAM_STARTTIME})
-# process_set.c additionally gets add_list_elem() renamed, so a test can starve
-# one list element without guessing which call it is: the switch below fails the
-# very next one. add_list_elem() is a project symbol no system header names, so
-# the rename compiles as C and as C++ alike. Only this file is renamed, so
-# every other allocation stays real.
+# process_set.c and stopped_pids.c additionally get add_list_elem() renamed, so
+# a test can starve one list element without guessing which call it is: the
+# switch below fails the very next one. add_list_elem() is a project symbol no
+# system header names, so the rename compiles as C and as C++ alike. Only these
+# files get it, so every other allocation stays real.
 set(CPULIMIT_TEST_SEAM_UPDATE_DEFINITIONS
     ${CPULIMIT_TEST_SEAM_ALL}
     ${CPULIMIT_TEST_SEAM_LOADAVG}

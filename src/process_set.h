@@ -30,6 +30,8 @@
 extern "C" {
 #endif
 
+#include "stopped_pids.h"
+
 #include <sys/types.h>
 #include <time.h>
 
@@ -127,18 +129,6 @@ struct process_set {
 };
 
 /**
- * @brief Compare two process start times for approximate equality.
- *
- * @param a First start time, or UNKNOWN_START_TIME.
- * @param b Second start time, or UNKNOWN_START_TIME.
- * @return 1 when the readings are approximately equal, 0 otherwise.
- *
- * @note Shared by PID-reuse checks so both use one definition of "same
- *       process". Callers must handle UNKNOWN_START_TIME themselves.
- */
-int start_time_matches(double a, double b);
-
-/**
  * @brief Initialize a process set for monitoring.
  *
  * @param proc_set Set to initialize.
@@ -164,18 +154,6 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
  * @note Safe to call with NULL or a partially initialized set.
  */
 int close_process_set(struct process_set *proc_set);
-
-/**
- * @def RECORD_STOPPED_RESUMED
- * @brief record_stopped_pid(): the suspension was undone.
- */
-#define RECORD_STOPPED_RESUMED (-1)
-
-/**
- * @def RECORD_STOPPED_STILL_STOPPED
- * @brief record_stopped_pid(): neither a record nor an undo was possible.
- */
-#define RECORD_STOPPED_STILL_STOPPED (-2)
 
 /**
  * @brief Record a member that was just suspended with SIGSTOP.
