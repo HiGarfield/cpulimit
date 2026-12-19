@@ -25,10 +25,10 @@
 
 #include "util.h"
 
+#include "diagnostic_streak.h"
+
 #include <errno.h>
-#include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 #include <sys/resource.h>
 
 #if defined(__linux__) || defined(__FreeBSD__)
@@ -41,52 +41,15 @@
 #include <mach/thread_policy.h>
 #endif
 
-/* One report per message keeps one allocation site from hiding another. */
-static char *last_allocation_failure = NULL;
-static int allocation_failure_cleanup_registered = 0;
-
-/**
- * @brief Release the retained allocation diagnostic key at process exit.
- */
-static void release_last_allocation_failure(void) {
-    free(last_allocation_failure);
-    last_allocation_failure = NULL;
-}
+/* Allocation-failure diagnostics are throttled once per message streak. */
+static struct diagnostic_streak allocation_failure_streak;
 
 void report_allocation_failure(const char *message) {
-    size_t length;
-    char *copy;
-
-    if (message == NULL || message[0] == '\0') {
-        return;
-    }
-    if (last_allocation_failure != NULL &&
-        strcmp(message, last_allocation_failure) == 0) {
-        return;
-    }
-    length = strlen(message);
-    copy = (char *)malloc(length + 1);
-    if (copy == NULL) {
-        /* Without a key the next identical message will print again. */
-        release_last_allocation_failure();
-        fprintf(stderr, "%s\n", message);
-        return;
-    }
-    memcpy(copy, message, length + 1);
-    free(last_allocation_failure);
-    last_allocation_failure = copy;
-    if (!allocation_failure_cleanup_registered &&
-        atexit(release_last_allocation_failure) == 0) {
-        allocation_failure_cleanup_registered = 1;
-    }
-    fprintf(stderr, "%s\n", message);
+    diagnostic_streak_report(&allocation_failure_streak, message, message);
 }
 
 void clear_allocation_failure_streak(const char *message) {
-    if (message != NULL && last_allocation_failure != NULL &&
-        strcmp(message, last_allocation_failure) == 0) {
-        release_last_allocation_failure();
-    }
+    diagnostic_streak_clear_key(&allocation_failure_streak, message);
 }
 
 /* uClibc/uClibc-ng before 1.0.42 lacks getloadavg(); use sysinfo() here. */

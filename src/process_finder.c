@@ -25,6 +25,7 @@
 
 #include "process_finder.h"
 
+#include "diagnostic_streak.h"
 #include "path_util.h"
 #include "process_iterator.h"
 #include "util.h"
@@ -41,26 +42,25 @@
 #define FINDER_DIAGNOSTIC_SLOT_FIND 0
 #define FINDER_DIAGNOSTIC_SLOT_VERIFY 1
 #define FINDER_DIAGNOSTIC_SLOT_INIT_NAME 2
-#define FINDER_DIAGNOSTIC_SLOT_SIZE 64
 
-static char find_diagnostic[FINDER_DIAGNOSTIC_SLOT_SIZE];
-static char verify_diagnostic[FINDER_DIAGNOSTIC_SLOT_SIZE];
-static char init_name_diagnostic[FINDER_DIAGNOSTIC_SLOT_SIZE];
+static struct diagnostic_streak find_diagnostic;
+static struct diagnostic_streak verify_diagnostic;
+static struct diagnostic_streak init_name_diagnostic;
 
 /**
- * @brief Return the diagnostic streak storage for one lookup.
+ * @brief Return the diagnostic streak state for one lookup.
  *
  * @param slot FINDER_DIAGNOSTIC_SLOT_* selector.
- * @return The slot buffer, or NULL for an invalid selector.
+ * @return The streak state, or NULL for an invalid selector.
  */
-static char *finder_diagnostic_slot(int slot) {
+static struct diagnostic_streak *finder_diagnostic_slot(int slot) {
     switch (slot) {
     case FINDER_DIAGNOSTIC_SLOT_FIND:
-        return find_diagnostic;
+        return &find_diagnostic;
     case FINDER_DIAGNOSTIC_SLOT_VERIFY:
-        return verify_diagnostic;
+        return &verify_diagnostic;
     case FINDER_DIAGNOSTIC_SLOT_INIT_NAME:
-        return init_name_diagnostic;
+        return &init_name_diagnostic;
     default:
         return NULL;
     }
@@ -73,22 +73,12 @@ static char *finder_diagnostic_slot(int slot) {
  * @param key Streak identity, usually the message itself.
  * @param message Diagnostic to print when the streak is clear.
  *
- * @note One report per message stops one failure kind from hiding another.
- *       Slots are independent so a completed scan from another lookup cannot
+ * @note Slots are independent so a completed scan from another lookup cannot
  *       clear a streak whose failure is still recurring.
  */
 static void report_finder_diagnostic_key(int slot, const char *key,
                                          const char *message) {
-    char *last = finder_diagnostic_slot(slot);
-
-    if (last == NULL || key == NULL || key[0] == '\0' || message == NULL) {
-        return;
-    }
-    if (strcmp(key, last) == 0) {
-        return;
-    }
-    fprintf(stderr, "%s\n", message);
-    (void)snprintf(last, FINDER_DIAGNOSTIC_SLOT_SIZE, "%s", key);
+    diagnostic_streak_report(finder_diagnostic_slot(slot), key, message);
 }
 
 /**
@@ -110,11 +100,7 @@ static void report_finder_diagnostic(int slot, const char *message) {
  * @param slot Lookup whose condition has cleared.
  */
 static void clear_finder_diagnostic_streak(int slot) {
-    char *last = finder_diagnostic_slot(slot);
-
-    if (last != NULL) {
-        last[0] = '\0';
-    }
+    diagnostic_streak_clear(finder_diagnostic_slot(slot));
 }
 
 /**

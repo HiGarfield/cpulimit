@@ -24,6 +24,7 @@ all: $(TARGETS)
 # read it uses on Linux, signal handling and the generic helpers.
 LOAD_HELPER_SRC := \
 	$(wildcard $(SRC)/util.*) \
+	$(wildcard $(SRC)/diagnostic_streak.*) \
 	$(wildcard $(SRC)/signal_handler.*) \
 	$(wildcard $(SRC)/cpu_count.*) \
 	$(wildcard $(SRC)/file_io.*)
@@ -98,7 +99,9 @@ SEAM_STARTTIME_SRC := $(SRC)/process_iterator_common.c
 SEAM_LIST_ELEM_SRC := $(SRC)/process_set.c
 SEAM_LOADAVG_SRC := $(SRC)/util.c
 # util.c also receives the malloc rename while keeping its own getloadavg().
-SEAM_MALLOC_SRC := $(SRC)/child_exec.c $(SRC)/util.c
+# diagnostic_streak.c allocates retained diagnostic keys and must observe the
+# same failure injection as the other malloc-seam sources.
+SEAM_MALLOC_SRC := $(SRC)/child_exec.c $(SRC)/diagnostic_streak.c $(SRC)/util.c
 
 SEAM_OBJS := $(SEAM_SRC:$(SRC)/%.c=%.o)
 
