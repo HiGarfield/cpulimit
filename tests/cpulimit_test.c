@@ -24101,7 +24101,7 @@ static void test_limiter_non_lazy_retries_replaced_target(void) {
     pid_t driver, waited;
     int status = 0, exited, exit_code, assert_rc;
     int alarm_armed, alarm_restored;
-    ssize_t announced, wrote;
+    ssize_t announced;
     char announce = '\0';
     struct cpulimit_cfg cfg;
 
@@ -24164,6 +24164,7 @@ static void test_limiter_non_lazy_retries_replaced_target(void) {
     alarm(0);
     alarm_restored = signal(SIGALRM, SIG_DFL) != SIG_ERR;
     if (announced == 1) {
+        ssize_t wrote;
         assert_rc = kill(driver, SIGTERM);
         assert(assert_rc == 0);
         wrote = write(go_pipe[1], "G", 1);
