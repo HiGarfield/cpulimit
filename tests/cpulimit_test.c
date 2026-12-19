@@ -21926,6 +21926,53 @@ static void test_init_process_set_checks_resolved_identity(void) {
 }
 
 /**
+ * @brief A target first seen after setup still gets a reuse baseline
+ *
+ * @note When init_process_set() starts without a resolution-time identity and
+ *       the initial scan has no target, the first later scan that finds the
+ *       target must record its start time. Otherwise a reused PID can never
+ *       trigger target_replaced and the replacement could be signalled.
+ */
+static void test_update_process_set_adopts_first_seen_target(void) {
+    struct process_set proc_set;
+    struct seam_proc *frames = (struct seam_proc *)malloc(2 * sizeof(*frames));
+    int ret;
+
+    assert(frames != NULL);
+    memset(frames, 0, 2 * sizeof(*frames));
+    frames[0].pid = (pid_t)SEAM_TARGET_PID;
+    frames[0].ppid = 1;
+    frames[0].start_time = 1000.0;
+    frames[1] = frames[0];
+    frames[1].start_time = 2000.0;
+
+    seam_reset();
+    seam_push_frame(NULL, 0);
+    seam_push_frame(&frames[0], 1);
+    seam_push_frame(&frames[1], 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
+                           UNKNOWN_START_TIME);
+    assert(ret == 0);
+    assert(start_time_matches(proc_set.target_start_time, UNKNOWN_START_TIME));
+
+    ret = update_process_set(&proc_set);
+    assert(ret == 0);
+    assert(start_time_matches(proc_set.target_start_time, 1000.0));
+
+    ret = update_process_set(&proc_set);
+    assert(ret == 0);
+    assert(proc_set.target_replaced == 1);
+    assert(process_set_is_empty(&proc_set));
+
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    seam_active = 0;
+    seam_reset();
+    free(frames);
+}
+
+/**
  * @brief A target reused before the first scan is not a build failure
  *
  * @note limit_process() used to return LIMIT_PROCESS_ERROR when the initial
@@ -22175,6 +22222,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_init_invalid_pid);
     RUN_TEST(test_process_set_init_null);
     RUN_TEST(test_init_process_set_checks_resolved_identity);
+    RUN_TEST(test_update_process_set_adopts_first_seen_target);
     RUN_TEST(test_limit_process_rejected_replacement_is_no_target);
     RUN_TEST(test_process_set_cpu_usage_empty_list);
     RUN_TEST(test_process_set_cpu_usage_null);

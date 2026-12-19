@@ -414,6 +414,15 @@ int update_process_set(struct process_set *proc_set) {
                 alloc_failed = 1;
                 break;
             }
+            /* Adopt the identity on the target's first observed scan. */
+            if (proc_set->target_pid > 0 &&
+                scan_proc->pid == proc_set->target_pid &&
+                start_time_matches(proc_set->target_start_time,
+                                   UNKNOWN_START_TIME) &&
+                !start_time_matches(scan_proc->start_time,
+                                    UNKNOWN_START_TIME)) {
+                proc_set->target_start_time = scan_proc->start_time;
+            }
         } else {
             /* A duplicate /proc entry must not be added twice. */
             if (find_process_in_list_by_pid(proc_set->proc_list, proc->pid) ==
