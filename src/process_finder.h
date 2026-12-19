@@ -90,7 +90,8 @@ int process_name_has_non_init_match(const char *process_name);
  *
  * @param pid PID to inspect.
  * @param process_name Expected executable name or path.
- * @param start_time Optional output for the identity read with the name.
+ * @param start_time Optional output for the identity read with the name;
+ *        set to UNKNOWN_START_TIME unless the scan closed cleanly.
  * @return 1 when a different executable is confirmed, 0 when a completed
  *         scan confirms the expected one, -1 when the answer is unknown.
  *

@@ -23550,6 +23550,43 @@ static void test_process_has_other_name_tristate(void) {
 }
 
 /**
+ * @brief A failed close invalidates the identity read with the name
+ *
+ * @note process_has_other_name() wrote the frame's start time before closing
+ *       the iterator. A failed close must leave that identity unknown so a
+ *       caller cannot mistake the reading for a confirmed PID-reuse check.
+ */
+static void
+test_process_has_other_name_close_failure_unknowns_start_time(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    double start_time;
+    int result;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = 1234.0;
+    strcpy(frame->command, "busy");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_close_fails = 1;
+    start_time = 9999.0;
+    test_mute_output();
+    result =
+        process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", &start_time);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(result == -1);
+    assert(start_time_matches(start_time, UNKNOWN_START_TIME));
+}
+
+/**
  * @brief A successful close ends the finder's close-failure streak
  *
  * @note process_has_other_name() reported a failed iterator close, but a
@@ -23906,6 +23943,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);
     RUN_TEST(test_find_by_name_reports_distinct_errors_in_one_streak);
     RUN_TEST(test_process_has_other_name_tristate);
+    RUN_TEST(test_process_has_other_name_close_failure_unknowns_start_time);
     RUN_TEST(test_process_has_other_name_close_streak_clears);
     RUN_TEST(test_finder_diagnostic_streaks_are_independent);
     RUN_TEST(test_find_by_name_streak_clears_after_partial_scan);

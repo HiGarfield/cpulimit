@@ -427,6 +427,9 @@ int process_has_other_name(pid_t pid, const char *process_name,
         return -1;
     }
     if (close_rc != 0) {
+        if (start_time != NULL) {
+            *start_time = UNKNOWN_START_TIME;
+        }
         return other_name ? 1 : -1;
     }
     return other_name;
