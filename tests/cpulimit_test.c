@@ -21771,6 +21771,7 @@ static void test_init_process_set_checks_resolved_identity(void) {
     test_unmute_output();
     seam_active = 0;
     assert(ret == -1);
+    assert(proc_set.target_replaced == 1);
     close_process_set(&proc_set);
 
     frame->start_time = 1000.0;
@@ -21792,6 +21793,38 @@ static void test_init_process_set_checks_resolved_identity(void) {
     assert(ret == 0);
     close_process_set(&proc_set);
     free(frame);
+}
+
+/**
+ * @brief A target reused before the first scan is not a build failure
+ *
+ * @note limit_process() used to return LIMIT_PROCESS_ERROR when the initial
+ *       scan rejected a recycled target, making a non-lazy -e run exit
+ *       instead of re-resolving. The resolved identity does not match the
+ *       PID's current owner, so the group was never built and the result
+ *       must be LIMIT_PROCESS_NO_TARGET.
+ */
+static void test_limit_process_rejected_replacement_is_no_target(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    int status;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = 2000.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    status = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 1000.0);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(status == LIMIT_PROCESS_NO_TARGET);
 }
 
 /**
@@ -22012,6 +22045,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_init_invalid_pid);
     RUN_TEST(test_process_set_init_null);
     RUN_TEST(test_init_process_set_checks_resolved_identity);
+    RUN_TEST(test_limit_process_rejected_replacement_is_no_target);
     RUN_TEST(test_process_set_cpu_usage_empty_list);
     RUN_TEST(test_process_set_cpu_usage_null);
     RUN_TEST(test_process_set_close_null);
@@ -24017,6 +24051,104 @@ static void test_limiter_name_check_binds_target_identity(void) {
 }
 
 /**
+ * @brief A non-lazy -e run retries after a recycled target at first scan
+ *
+ * @note After the name check captured start time 1000, the initial group
+ *       scan sees start time 2000 on the same PID. The attempt must end
+ *       without limiting anything, and the watching run must sleep and look
+ *       again instead of exiting on the rejected replacement.
+ */
+static void test_limiter_non_lazy_retries_replaced_target(void) {
+    int announce_pipe[2], go_pipe[2];
+    pid_t driver, waited;
+    int status = 0, exited, exit_code, assert_rc;
+    int alarm_armed, alarm_restored;
+    ssize_t announced, wrote;
+    char announce = '\0';
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(announce_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(go_pipe);
+    assert(assert_rc == 0);
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "busy";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int i, mode_result;
+        struct seam_proc *frames;
+
+        close(announce_pipe[0]);
+        close(go_pipe[1]);
+        frames = (struct seam_proc *)malloc(3 * sizeof(*frames));
+        assert(frames != NULL);
+        memset(frames, 0, 3 * sizeof(*frames));
+        for (i = 0; i < 3; i++) {
+            frames[i].pid = (pid_t)SEAM_TARGET_PID;
+            frames[i].ppid = 1;
+            frames[i].start_time = i < 2 ? 1000.0 : 2000.0;
+            strcpy(frames[i].command, "busy");
+        }
+        seam_reset();
+        for (i = 0; i < 3; i++) {
+            seam_push_frame(&frames[i], 1);
+        }
+        free(frames);
+        seam_active = 1;
+        seam_hook_sleep = 1;
+        seam_sleep_call = 1;
+        seam_sleep_announce_fd = announce_pipe[1];
+        seam_sleep_go_fd = go_pipe[0];
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        close(STDOUT_FILENO);
+        close(STDERR_FILENO);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        seam_active = 0;
+        seam_hook_sleep = 0;
+        _exit(mode_result);
+    }
+    close(announce_pipe[1]);
+    close(go_pipe[0]);
+
+    alarm_armed = signal(SIGALRM, SIG_IGN) != SIG_ERR;
+    alarm(15);
+    announced = read(announce_pipe[0], &announce, 1);
+    alarm(0);
+    alarm_restored = signal(SIGALRM, SIG_DFL) != SIG_ERR;
+    if (announced == 1) {
+        assert_rc = kill(driver, SIGTERM);
+        assert(assert_rc == 0);
+        wrote = write(go_pipe[1], "G", 1);
+        assert(wrote == 1);
+    } else {
+        kill(driver, SIGKILL);
+    }
+    close(announce_pipe[0]);
+    close(go_pipe[1]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(alarm_armed);
+    assert(alarm_restored);
+    assert(announced == 1);
+    assert(announce == 'S');
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief An inherited SIGCHLD=SIG_IGN must not break command exit status
  *
  * @note The ignored disposition survives exec and auto-reaps children, so
@@ -24513,6 +24645,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode);
     RUN_TEST(test_limiter_unverified_name_is_not_limited);
     RUN_TEST(test_limiter_name_check_binds_target_identity);
+    RUN_TEST(test_limiter_non_lazy_retries_replaced_target);
     RUN_TEST(test_command_mode_with_inherited_sigchld_ignored);
     RUN_TEST(test_limiter_run_command_mode_nonexistent);
     RUN_TEST(test_limiter_run_command_mode_bad_shebang);

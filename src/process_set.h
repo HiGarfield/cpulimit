@@ -140,7 +140,9 @@ struct process_set {
  *
  * @note A NULL proc_set fails immediately; a later failure releases what
  *       has already been allocated. A known expected_start_time rejects an
- *       initial scan that finds another process holding the same PID.
+ *       initial scan that finds another process holding the same PID; the
+ *       released set then carries target_replaced = 1 so the caller can
+ *       distinguish a recycled target from other build failures.
  */
 int init_process_set(struct process_set *proc_set, pid_t target_pid,
                      int include_children, double expected_start_time);

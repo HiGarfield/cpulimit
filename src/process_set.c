@@ -59,7 +59,9 @@
  *
  * @note A NULL proc_set fails immediately; a later failure releases what
  *       has already been allocated. A known expected_start_time rejects an
- *       initial scan that finds another process holding the same PID.
+ *       initial scan that finds another process holding the same PID; the
+ *       released set then carries target_replaced = 1 so the caller can
+ *       distinguish a recycled target from other build failures.
  */
 int init_process_set(struct process_set *proc_set, pid_t target_pid,
                      int include_children, double expected_start_time) {
@@ -105,15 +107,14 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
     }
     /* The resolution-time identity is the baseline for the first scan. */
     proc_set->target_start_time = expected_start_time;
-    if (update_process_set(proc_set) != 0) {
+    if (update_process_set(proc_set) != 0 && !proc_set->target_replaced) {
         fprintf(stderr, "Failed to perform initial process group scan\n");
         close_process_set(proc_set);
         return -1;
     }
     if (proc_set->target_replaced) {
-        fprintf(stderr, "Target PID %ld was replaced before limiting began\n",
-                (long)target_pid);
         close_process_set(proc_set);
+        proc_set->target_replaced = 1;
         return -1;
     }
     /* Without a resolution-time reading, adopt the first scan's identity. */

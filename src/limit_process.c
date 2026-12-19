@@ -163,6 +163,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     struct dynamic_time_slot_ctx time_slot_ctx = {BASE_TIME_SLOT_US, 0, {0, 0}};
     int cycle_counter = 0, ncpu = get_ncpu();
     int resume_failed;
+    int init_status;
     int scan_failed = 0;
     int target_replaced = 0;
     double work_ratio;
@@ -174,8 +175,14 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     /* Raise cpulimit's own priority so it stays responsive under load. */
     increase_priority();
 
-    if (init_process_set(&proc_set, pid, include_children,
-                         expected_start_time) != 0) {
+    init_status =
+        init_process_set(&proc_set, pid, include_children, expected_start_time);
+    if (init_status != 0) {
+        if (proc_set.target_replaced) {
+            /* A recycled PID ends the attempt, not a watching run. */
+            close_process_set(&proc_set);
+            return LIMIT_PROCESS_NO_TARGET;
+        }
         fprintf(stderr, "Failed to initialize process group for PID %ld\n",
                 (long)pid);
         /* Exiting here would orphan the command child. */
