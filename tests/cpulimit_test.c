@@ -5316,7 +5316,6 @@ static void test_process_table_init_failure_reports_reason(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc;
     pid_t child, waited;
     char buf[256];
-    ssize_t n_read;
     size_t total = 0;
     const char *hit;
 
@@ -5345,6 +5344,7 @@ static void test_process_table_init_failure_reports_reason(void) {
     }
     close(err_pipe[1]);
     while (total < sizeof(buf) - 1) {
+        ssize_t n_read;
         n_read = read(err_pipe[0], buf + total, sizeof(buf) - 1 - total);
         if (n_read < 0 && errno == EINTR) {
             continue;
