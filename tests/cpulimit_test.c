@@ -5381,7 +5381,7 @@ static void test_process_table_init_alloc_failure_is_clean(void) {
     int ret;
 
     test_mute_output();
-    ret = init_process_table(&table, (size_t)-1 / sizeof(struct list *));
+    ret = init_process_table(&table, (size_t)-1 / sizeof(struct list *) / 2);
     test_unmute_output();
 
     assert(ret == -1);
