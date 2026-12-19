@@ -205,22 +205,20 @@ static int resolve_target(const struct cpulimit_cfg *cfg, int pid_mode,
  * @param cfg Configuration naming the target.
  * @param lazy_mode Effective laziness of this run.
  * @param found_pid PID that resolved and proved still to be the target.
+ * @param target_start_time Identity obtained while resolving the target.
  * @param exit_status In/out: the run's exit status.
  */
 static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                                     int lazy_mode, pid_t found_pid,
+                                    double target_start_time,
                                     int *exit_status) {
     int limit_status;
     int identity_confirmed = 0;
-    double target_start_time = UNKNOWN_START_TIME;
     double current_start;
 
     if (cfg->verbose) {
         printf("Process %ld found\n", (long)found_pid);
     }
-
-    /* Record the start time so the closing SIGCONT can detect PID reuse. */
-    target_start_time = get_process_start_time(found_pid);
 
     limit_status =
         limit_process(found_pid, cfg->cpu_limit, cfg->include_children,
@@ -317,9 +315,15 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
             }
         } else {
             int name_check;
+            double target_start_time = UNKNOWN_START_TIME;
 
-            name_check =
-                pid_mode ? 0 : process_has_other_name(found_pid, cfg->exe_name);
+            if (pid_mode) {
+                name_check = 0;
+                target_start_time = get_process_start_time(found_pid);
+            } else {
+                name_check = process_has_other_name(found_pid, cfg->exe_name,
+                                                    &target_start_time);
+            }
             if (name_check > 0) {
                 /* -e may have matched a recycled PID. */
                 if (lazy_mode || cfg->verbose) {
@@ -332,7 +336,9 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 if (lazy_mode) {
                     exit_status = EXIT_FAILURE;
                 }
-            } else if (name_check < 0) {
+            } else if (name_check < 0 ||
+                       (!pid_mode && start_time_matches(target_start_time,
+                                                        UNKNOWN_START_TIME))) {
                 /* An unverified PID must not be limited. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(
@@ -346,7 +352,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 }
             } else {
                 limit_and_resume_target(cfg, lazy_mode, found_pid,
-                                        &exit_status);
+                                        target_start_time, &exit_status);
             }
         }
 

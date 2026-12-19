@@ -12022,6 +12022,11 @@ static int seam_limit_status_script_next = 0;
 static int seam_limit_process_calls = 0;
 
 /**
+ * @brief Identity passed to the most recent hooked limit_process() call.
+ */
+static double seam_limit_expected_start_time = UNKNOWN_START_TIME;
+
+/**
  * @brief Non-zero to park the first waitpid() call on a barrier.
  */
 static int seam_hook_waitpid = 0;
@@ -12391,6 +12396,7 @@ static void seam_reset(void) {
     seam_limit_status_script_len = 0;
     seam_limit_status_script_next = 0;
     seam_limit_process_calls = 0;
+    seam_limit_expected_start_time = UNKNOWN_START_TIME;
     seam_hook_waitpid = 0;
     seam_limit_announce_fd = -1;
     seam_limit_go_fd = -1;
@@ -12417,14 +12423,12 @@ static void seam_reset(void) {
 /**
  * @brief Seed the get_process_start_time() seam queue
  *
- * @param before Start time recorded before limiting (target_start_time)
- * @param after  Start time read after limiting (the closing comparison)
+ * @param before First scripted start-time reading.
+ * @param after  Second scripted start-time reading.
  *
- * The closing-resume tests drive run_pid_or_exe_mode()'s two
- * get_process_start_time() reads (one before limit_process(), one at cleanup)
- * through this queue so the decision does not depend on the order in which the
- * iterator seam serves its frames. Two entries are all a single run needs; an
- * empty queue makes every read fall back to UNKNOWN_START_TIME.
+ * The queue decouples closing-resume tests from iterator frame order. Two
+ * entries cover modes that read before and after limiting; an empty queue
+ * makes every read fall back to UNKNOWN_START_TIME.
  */
 static void seam_set_start_times(double before, double after) {
     seam_start_time_idx = 0;
@@ -17033,6 +17037,7 @@ int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
     (void)cpu_limit;
     (void)include_children;
     (void)verbose;
+    seam_limit_expected_start_time = expected_start_time;
     if (seam_limit_announce_fd >= 0 &&
         write(seam_limit_announce_fd, "L", 1) != 1) {
         /* Nobody is listening; the barrier is advisory. */
@@ -23447,7 +23452,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_push_frame(frame, 1);
     seam_active = 1;
     test_mute_output();
-    same = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    same = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23461,7 +23466,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_push_frame(frame, 1);
     seam_active = 1;
     test_mute_output();
-    other = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    other = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23471,7 +23476,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_active = 1;
     seam_next_process_fails = 1;
     test_mute_output();
-    scan_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    scan_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23481,7 +23486,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_active = 1;
     seam_init_fails = 1;
     test_mute_output();
-    init_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    init_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23491,7 +23496,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_active = 1;
     seam_close_fails = 1;
     test_mute_output();
-    close_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    close_fail = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23501,7 +23506,7 @@ static void test_process_has_other_name_tristate(void) {
     seam_reset();
     seam_active = 1;
     test_mute_output();
-    vanished = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+    vanished = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
     test_unmute_output();
     seam_active = 0;
     seam_reset();
@@ -23562,18 +23567,18 @@ static void test_process_has_other_name_close_streak_clears(void) {
         seam_init_fails = 0;
         seam_push_frame(frame, 1);
         seam_close_fails = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
 
         /* A vanished scan whose close succeeds must end the close streak. */
         seam_reset();
         seam_active = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
 
         seam_reset();
         seam_active = 1;
         seam_push_frame(frame, 1);
         seam_close_fails = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
 
         seam_active = 0;
         seam_reset();
@@ -23669,7 +23674,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         seam_single_pid_scan_fails = 1;
         for (round = 0; round < 3; round++) {
             (void)find_process_by_name("busy");
-            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy");
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
         }
         seam_single_pid_scan_fails = 0;
         seam_repeat_last = 0;
@@ -23963,6 +23968,52 @@ static void test_limiter_unverified_name_is_not_limited(void) {
     exit_code = WEXITSTATUS(status);
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
+ * @brief Name verification and the limiter must use one identity snapshot
+ */
+static void test_limiter_name_check_binds_target_identity(void) {
+    struct cpulimit_cfg cfg;
+    struct seam_proc *frames;
+    double seen_start;
+    int mode_result, calls;
+
+    frames = (struct seam_proc *)malloc(2 * sizeof(*frames));
+    assert(frames != NULL);
+    memset(frames, 0, 2 * sizeof(*frames));
+    frames[0].pid = (pid_t)SEAM_TARGET_PID;
+    frames[0].ppid = 1;
+    frames[0].start_time = 1000.0;
+    strcpy(frames[0].command, "target");
+    frames[1] = frames[0];
+
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.exe_name = "target";
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 1;
+
+    seam_reset();
+    seam_push_frame(&frames[0], 1);
+    seam_push_frame(&frames[1], 1);
+    seam_active = 1;
+    seam_hook_limit_process = 1;
+    seam_limit_process_status = LIMIT_PROCESS_NO_TARGET;
+    seam_set_start_times(2000.0, 2000.0);
+    configure_signal_handler();
+    test_mute_output();
+    mode_result = run_pid_or_exe_mode(&cfg);
+    test_unmute_output();
+    seen_start = seam_limit_expected_start_time;
+    calls = seam_limit_process_calls;
+    seam_active = 0;
+    seam_reset();
+    free(frames);
+
+    assert(mode_result == EXIT_FAILURE);
+    assert(calls == 1);
+    assert(start_time_matches(seen_start, 1000.0));
 }
 
 /**
@@ -24461,6 +24512,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_command_mode);
     RUN_TEST(test_limiter_run_pid_or_exe_mode);
     RUN_TEST(test_limiter_unverified_name_is_not_limited);
+    RUN_TEST(test_limiter_name_check_binds_target_identity);
     RUN_TEST(test_command_mode_with_inherited_sigchld_ignored);
     RUN_TEST(test_limiter_run_command_mode_nonexistent);
     RUN_TEST(test_limiter_run_command_mode_bad_shebang);

@@ -365,13 +365,15 @@ pid_t find_process_by_name(const char *process_name) {
  *
  * @param pid PID to inspect.
  * @param process_name Expected executable name or path.
+ * @param start_time Optional output for the identity read with the name.
  * @return 1 when a different executable is confirmed, 0 when a completed
  *         scan confirms the expected one, -1 when the answer is unknown.
  *
  * @note A failed scan, setup or close must not be read as "same name": the
  *       PID may have been recycled and must not be limited on that guess.
  */
-int process_has_other_name(pid_t pid, const char *process_name) {
+int process_has_other_name(pid_t pid, const char *process_name,
+                           double *start_time) {
     struct process_iterator iter;
     struct process_filter filter;
     struct process *proc;
@@ -381,6 +383,9 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     int scan_rc;
     int close_rc;
 
+    if (start_time != NULL) {
+        *start_time = UNKNOWN_START_TIME;
+    }
     if (pid <= 0 || process_name == NULL || process_name[0] == '\0') {
         return -1;
     }
@@ -403,9 +408,14 @@ int process_has_other_name(pid_t pid, const char *process_name) {
         return -1;
     }
     scan_rc = get_next_process(&iter, proc);
-    if (scan_rc == 0 && !process_name_matches_cmd(process_name, proc->command,
-                                                  proc->command_truncated)) {
-        other_name = 1;
+    if (scan_rc == 0) {
+        if (start_time != NULL) {
+            *start_time = proc->start_time;
+        }
+        if (!process_name_matches_cmd(process_name, proc->command,
+                                      proc->command_truncated)) {
+            other_name = 1;
+        }
     }
     free(proc);
     close_rc = close_process_iterator(&iter);
