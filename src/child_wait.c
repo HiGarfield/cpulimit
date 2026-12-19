@@ -87,10 +87,11 @@ static void recover_child_on_clock_error(pid_t child_pid,
  *        signal to the child's process group.
  * @return The child's exit status if reaped, EXIT_FAILURE otherwise.
  *
- * Polls with WNOHANG and maps death by signal to 128 + signal. After a quit
- * signal is forwarded, SIGKILL escalation is requested once, after
- * CHILD_KILL_TIMEOUT_MS. A clock failure resumes, escalates to SIGKILL and
- * reaps the direct child before returning EXIT_FAILURE.
+ * Polls with WNOHANG and WUNTRACED and maps death by signal to 128 + signal.
+ * A stopped child is resumed; if that fails it is killed so it is not left
+ * stopped. After a quit signal is forwarded, SIGKILL escalation is requested
+ * once, after CHILD_KILL_TIMEOUT_MS. A clock failure resumes, escalates to
+ * SIGKILL and reaps the direct child before returning EXIT_FAILURE.
  */
 int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                               int signal_forwarded) {
@@ -112,9 +113,18 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
     /* waitpid() reaps only direct children. */
     while (1) {
         int status;
-        pid_t wpid = waitpid(child_pid, &status, WNOHANG);
+        pid_t wpid = waitpid(child_pid, &status, WNOHANG | WUNTRACED);
 
         if (wpid == child_pid) {
+            if (WIFSTOPPED(status)) {
+                /* Never leave a stopped child behind: resume or kill it. */
+                if (signal_command(child_pid, SIGCONT, cfg->verbose) != 0) {
+                    if (signal_command(child_pid, SIGKILL, cfg->verbose) == 0) {
+                        kill_sent = 1;
+                    }
+                }
+                continue;
+            }
             child_reaped = 1;
 
             if (WIFEXITED(status)) {

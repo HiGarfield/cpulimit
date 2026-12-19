@@ -38,13 +38,15 @@ extern "C" {
  * @param child_pid PID of the command and of the group created for it.
  * @param sig Signal number to send.
  * @param verbose Non-zero to report a failed delivery.
+ * @return 0 when the signal reached the group or the child, or the child is
+ *         already gone; -1 when delivery failed or the PID was ignored.
  *
  * The group form is tried first so descendants are reached too; a failed
  * group delivery falls back to the child PID, which stays reachable even
  * when the command has left the group or a zombie blocks the group signal.
  * Non-positive PIDs and PID 1 are ignored.
  */
-void signal_command(pid_t child_pid, int sig, int verbose);
+int signal_command(pid_t child_pid, int sig, int verbose);
 
 /**
  * @brief Forward the received quit signal to the child process group.

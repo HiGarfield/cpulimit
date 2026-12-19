@@ -40,29 +40,36 @@
  * @param child_pid PID of the command and of the group created for it.
  * @param sig Signal number to send.
  * @param verbose Non-zero to report a failed delivery.
+ * @return 0 when the signal reached the group or the child, or the child is
+ *         already gone; -1 when delivery failed or the PID was ignored.
  *
  * The group form is tried first so descendants are reached even when the
  * command has left the group. A direct delivery is still required when the
  * child no longer leads that group, because a successful group signal does
  * not reach it. Non-positive PIDs and PID 1 are ignored.
  */
-void signal_command(pid_t child_pid, int sig, int verbose) {
+int signal_command(pid_t child_pid, int sig, int verbose) {
     int group_delivered;
     /* Only a positive PID other than 1 is safe to signal. */
     if (child_pid <= 1) {
-        return;
+        return -1;
     }
     group_delivered = (kill(-child_pid, sig) == 0);
     if (group_delivered && getpgid(child_pid) == child_pid) {
-        return;
+        return 0;
     }
-    if (kill(child_pid, sig) != 0 && errno != ESRCH) {
+    if (kill(child_pid, sig) != 0) {
         int err = errno;
+        if (err == ESRCH) {
+            return 0;
+        }
         if (verbose) {
             fprintf(stderr, "kill(%ld, %d) failed: %s\n", (long)child_pid, sig,
                     strerror(err));
         }
+        return -1;
     }
+    return 0;
 }
 
 /**

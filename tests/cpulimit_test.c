@@ -24333,6 +24333,98 @@ static void test_exec_child_flushes_output_and_runs_atexit(void) {
 }
 
 /**
+ * @brief Run one stopped-child collection scenario
+ *
+ * @param fail_cont Non-zero to make SIGCONT delivery fail
+ *
+ * The wrapper forks a child that stops itself, reports its PID, and calls
+ * collect_child_exit_status(). With SIGCONT deliverable the child must be
+ * resumed and exit 7; with SIGCONT refused the child must be killed with
+ * SIGKILL and reaped instead of being left stopped or hanging the wrapper.
+ */
+static void test_collect_stopped_child_impl(int fail_cont) {
+    struct cpulimit_cfg cfg;
+    int report_pipe[2], status;
+    pid_t wrapper, target = 0, waited;
+    ssize_t got;
+
+    assert(pipe(report_pipe) == 0);
+    fflush(stdout);
+    fflush(stderr);
+    wrapper = fork();
+    assert(wrapper >= 0);
+    if (wrapper == 0) {
+        pid_t target_child;
+        int result, expected, target_status;
+        pid_t reaped;
+
+        close(report_pipe[0]);
+        alarm(10);
+        target_child = fork();
+        assert(target_child >= 0);
+        if (target_child == 0) {
+            kill(getpid(), SIGSTOP);
+            _exit(7);
+        }
+        if (write(report_pipe[1], &target_child, sizeof(target_child)) !=
+            (ssize_t)sizeof(target_child)) {
+            kill(target_child, SIGKILL);
+            _exit(2);
+        }
+        close(report_pipe[1]);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.cpu_limit = 0.5;
+        if (fail_cont) {
+            seam_reset();
+            seam_fail_sig = SIGCONT;
+            seam_fail_call = 1;
+            seam_fail_span = 2;
+            seam_fail_errno = EPERM;
+        }
+        result = collect_child_exit_status(target_child, &cfg, 0);
+        if (fail_cont) {
+            seam_reset();
+        }
+        expected = fail_cont ? 128 + SIGKILL : 7;
+        reaped = waitpid(target_child, &target_status, WNOHANG);
+        if (result != expected || reaped != -1 || errno != ECHILD) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    close(report_pipe[1]);
+    got = read(report_pipe[0], &target, sizeof(target));
+    close(report_pipe[0]);
+    assert(got == (ssize_t)sizeof(target));
+
+    do {
+        waited = waitpid(wrapper, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    assert(waited == wrapper);
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        kill(target, SIGCONT);
+        kill(target, SIGKILL);
+    }
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
+}
+
+/**
+ * @brief collect_child_exit_status() must resume a stopped child and reap it
+ */
+static void test_child_wait_resumes_stopped_child(void) {
+    test_collect_stopped_child_impl(0);
+}
+
+/**
+ * @brief An unresumable stopped child must be killed and reaped, not left T
+ */
+static void test_child_wait_kills_unresumable_stopped_child(void) {
+    test_collect_stopped_child_impl(1);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -24410,6 +24502,8 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_child_wait_reaps_running_child_on_clock_failure);
     RUN_TEST(test_child_wait_reaps_running_child_on_clock_failure_in_poll);
     RUN_TEST(test_child_wait_escalates_sigkill_once);
+    RUN_TEST(test_child_wait_resumes_stopped_child);
+    RUN_TEST(test_child_wait_kills_unresumable_stopped_child);
     RUN_TEST(test_sleep_timespec_returns_early_on_signal);
 }
 
