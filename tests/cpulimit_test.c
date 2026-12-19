@@ -29,6 +29,7 @@
 #include "../src/child_wait.h"
 #include "../src/cli.h"
 #include "../src/cpu_count.h"
+#include "../src/diagnostic_streak.h"
 #include "../src/exec_sync.h"
 #include "../src/file_io.h"
 #include "../src/limit_process.h"
@@ -22972,7 +22973,11 @@ static void test_allocation_failure_streak_keeps_long_messages(void) {
 }
 
 /**
- * @brief A failed diagnostic-key allocation must still report each failure
+ * @brief A failed diagnostic-key allocation is fatal
+ *
+ * @note Malloc injection fails the key copy, so the reporter must print an
+ *       error and terminate immediately instead of falling back to printing
+ *       the caller's message again.
  */
 static void test_allocation_failure_reports_when_key_allocation_fails(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, count = 0;
@@ -22999,9 +23004,6 @@ static void test_allocation_failure_reports_when_key_allocation_fails(void) {
         clear_allocation_failure_streak(message);
         seam_malloc_fails = 1;
         report_allocation_failure(message);
-        seam_malloc_fails = 1;
-        report_allocation_failure(message);
-        close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
     }
     close(err_pipe[1]);
@@ -23024,13 +23026,15 @@ static void test_allocation_failure_reports_when_key_allocation_fails(void) {
     exited = WIFEXITED(status);
     assert(exited);
     exit_code = WEXITSTATUS(status);
-    assert(exit_code == EXIT_SUCCESS);
+    assert(exit_code == EXIT_FAILURE);
+    assert(strstr(capture, "Memory allocation failed for diagnostic key") !=
+           NULL);
     for (walk = capture; *walk != '\0'; walk++) {
         if (*walk == '\n') {
             count++;
         }
     }
-    assert(count == 2);
+    assert(count == 1);
     free(capture);
 }
 
@@ -25115,5 +25119,6 @@ int main(int argc, char *argv[]) {
 
     printf("\n=== ALL TESTS PASSED ===\n");
 
+    diagnostic_streak_cleanup_all();
     return 0;
 }

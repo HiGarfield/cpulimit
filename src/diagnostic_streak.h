@@ -34,9 +34,9 @@ extern "C" {
  * @struct diagnostic_streak
  * @brief Tracks the key of the diagnostic currently being suppressed.
  *
- * The owner must give the structure static storage duration because a
- * retained key is released by an atexit() handler. Zero-initialization is a
- * valid initial state.
+ * The owner must give the structure static storage duration so the registry
+ * used by diagnostic_streak_cleanup_all() stays valid. Zero-initialization is
+ * a valid initial state.
  */
 struct diagnostic_streak {
     /**
@@ -45,7 +45,7 @@ struct diagnostic_streak {
     char *key;
 
     /**
-     * @brief Link in the module's exit-cleanup registry.
+     * @brief Link in the cleanup registry.
      */
     struct diagnostic_streak *next;
 
@@ -63,9 +63,8 @@ struct diagnostic_streak {
  * @param message Diagnostic line to print when the streak is clear.
  *
  * @note Repeated calls with the same key are silent until the streak is
- *       cleared or a different key is reported. If the retained key cannot
- *       be allocated, the old key is dropped and the message still prints,
- *       so the next identical report is not suppressed silently.
+ *       cleared or a different key is reported. Failing to retain the key is
+ *       fatal: the error is printed and the process exits with failure.
  */
 void diagnostic_streak_report(struct diagnostic_streak *streak, const char *key,
                               const char *message);
@@ -85,6 +84,14 @@ void diagnostic_streak_clear(struct diagnostic_streak *streak);
  */
 void diagnostic_streak_clear_key(struct diagnostic_streak *streak,
                                  const char *key);
+
+/**
+ * @brief Release every retained diagnostic key at shutdown.
+ *
+ * @note Call from the main program before returning. Each tracked streak is
+ *       left in its zero-initialized state.
+ */
+void diagnostic_streak_cleanup_all(void);
 
 #ifdef __cplusplus
 }
