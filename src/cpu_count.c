@@ -52,8 +52,8 @@
  * @return Number of CPUs described, or -1 on a parse error.
  *
  * Accepts single CPUs, inclusive ranges and comma-separated combinations,
- * with whitespace around numbers. Rejects NULL, empty, signed, reversed or
- * overflowing input.
+ * with whitespace around numbers. Rejects NULL, empty, signed, reversed,
+ * overflowing or out-of-range (above INT_MAX) input.
  */
 int parse_cpu_range(const char *str) {
     const char *parse_pos = str;
@@ -79,6 +79,12 @@ int parse_cpu_range(const char *str) {
         if (endptr == parse_pos || errno != 0 || start < 0) {
             return -1;
         }
+#if LONG_MAX > INT_MAX
+        /* On systems with a wider long, reject out-of-range CPU IDs. */
+        if (start > INT_MAX) {
+            return -1;
+        }
+#endif
         parse_pos = endptr;
 
         while (isspace((unsigned char)*parse_pos)) {
@@ -103,6 +109,12 @@ int parse_cpu_range(const char *str) {
             if (endptr == parse_pos || errno != 0 || start > end || end < 0) {
                 return -1;
             }
+#if LONG_MAX > INT_MAX
+            /* On systems with a wider long, reject out-of-range CPU IDs. */
+            if (end > INT_MAX) {
+                return -1;
+            }
+#endif
             range_len = end - start;
             /* Check overflow without forming an overflowing sum. */
             if (range_len > (long)INT_MAX - (long)cpu_count - 1L) {

@@ -1449,6 +1449,31 @@ static void test_util_parse_cpu_range(void) {
     assert_rc = parse_cpu_range(reversed);
     assert(assert_rc == -1);
 }
+
+/**
+ * @brief CPU IDs above INT_MAX must be rejected on every word size
+ *
+ * @note strtol() fits values above INT_MAX in a 64-bit long, so the parser
+ *       accepted an out-of-range CPU index on 64-bit hosts while rejecting
+ *       the same text on 32-bit hosts. Reject both endpoints beyond INT_MAX.
+ */
+static void test_util_parse_cpu_range_rejects_wide_ids(void) {
+    char at_max[32];
+    int assert_rc;
+
+    snprintf(at_max, sizeof(at_max), "%d", INT_MAX);
+    assert_rc = parse_cpu_range(at_max);
+    assert(assert_rc == 1);
+
+    assert_rc = parse_cpu_range("2147483648");
+    assert(assert_rc == -1);
+
+    assert_rc = parse_cpu_range("2147483648-2147483649");
+    assert(assert_rc == -1);
+
+    assert_rc = parse_cpu_range("0,2147483648");
+    assert(assert_rc == -1);
+}
 #endif /* __linux__ */
 
 /**
@@ -22899,6 +22924,7 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_read_file_contents);
     RUN_TEST(test_util_read_file_contents_errno);
     RUN_TEST(test_util_parse_cpu_range);
+    RUN_TEST(test_util_parse_cpu_range_rejects_wide_ids);
 #endif
     RUN_TEST(test_util_macros);
 }

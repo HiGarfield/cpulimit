@@ -52,8 +52,8 @@ int get_ncpu(void);
  * @return Number of CPUs described, or -1 on a parse error.
  *
  * Accepts single CPUs, inclusive ranges and comma-separated combinations,
- * with whitespace around numbers. Rejects NULL, empty, signed, reversed or
- * overflowing input.
+ * with whitespace around numbers. Rejects NULL, empty, signed, reversed,
+ * overflowing or out-of-range (above INT_MAX) input.
  */
 int parse_cpu_range(const char *str);
 #endif
