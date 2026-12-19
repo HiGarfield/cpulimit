@@ -149,7 +149,6 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
     size_t size, payload_size, argv0_len;
     char *procargs;
     const char *sp, *end, *nul;
-    int read_result;
 
     if (buf == NULL || bufsize == 0) {
         return -1;
@@ -175,7 +174,7 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
 
     size = payload_size;
     if (sysctl(mib, 3, procargs, &size, NULL, 0) != 0) {
-        read_result = classify_process_read_error();
+        int read_result = classify_process_read_error();
         free(procargs);
         return read_result;
     }
@@ -264,7 +263,6 @@ static int get_proc_taskinfo(pid_t pid, struct proc_taskallinfo *task_info) {
     errno = 0;
     bytes = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, task_info, info_size);
     if (bytes != info_size) {
-        int read_result;
         /* A positive short read is a process that changed or disappeared. */
         if (bytes > 0) {
             return -1;

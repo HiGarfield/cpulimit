@@ -108,8 +108,8 @@ int stopped_pids_resume_departed(struct list *stopped_pids,
         return 0;
     }
     for (node = first_list_node(stopped_pids); node != NULL; node = next_node) {
-        struct stopped_pid_record *rec =
-            (struct stopped_pid_record *)node->data;
+        const struct stopped_pid_record *rec =
+            (const struct stopped_pid_record *)node->data;
         pid_t pid = rec->pid;
         int keep_record = 0;
         next_node = node->next;
