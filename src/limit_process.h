@@ -81,8 +81,6 @@ extern "C" {
  * @param cpu_limit Limit in core equivalents, in (0, N_CPU].
  * @param include_children Non-zero to include descendants.
  * @param verbose Non-zero to print statistics and per-attempt diagnostics.
- * @param prior_scan_failures Consecutive scan failures already recorded, so
- *        the scan diagnostic prints once per streak.
  * @param expected_start_time Start time observed when the target was
  *        resolved, or UNKNOWN_START_TIME when no identity was captured.
  * @return One of the LIMIT_PROCESS_* codes; every non-OK value means the
@@ -92,8 +90,7 @@ extern "C" {
  *       and resumes suspended members before returning where possible.
  */
 int limit_process(pid_t pid, double cpu_limit, int include_children,
-                  int verbose, unsigned int prior_scan_failures,
-                  double expected_start_time);
+                  int verbose, double expected_start_time);
 
 #ifdef __cplusplus
 }

@@ -62,18 +62,13 @@ int init_process_iterator(struct process_iterator *iter,
     if (iter->filter->pid != 0 && !iter->filter->include_children) {
         /* A single PID without children needs no /proc scan. */
         iter->proc_dir = NULL;
-        clear_iterator_diagnostic_streak();
         return 0;
     }
     iter->proc_dir = opendir("/proc");
     if (iter->proc_dir == NULL) {
-        char message[128];
-        snprintf(message, sizeof(message), "opendir: %s", strerror(errno));
-        report_iterator_diagnostic(message);
         close_process_iterator(iter);
         return -1;
     }
-    clear_iterator_diagnostic_streak();
     return 0;
 }
 
@@ -94,7 +89,7 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     long ppid;
     double user_time, sys_time;
     double start_time = UNKNOWN_START_TIME;
-    int parsed, read_result;
+    int parsed;
     size_t cmd_len;
     /* -1: not looked up; -2: a failed lookup is latched. */
     static long sc_clk_tck = -1;
@@ -108,9 +103,7 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     }
     buffer = read_file_contents(statfile);
     if (buffer == NULL) {
-        read_result = classify_process_read_error();
-        report_process_read_error(read_result, "read /proc stat");
-        return read_result;
+        return classify_process_read_error();
     }
     /* The last ')' ends comm, which may contain parentheses or newlines. */
     p = strrchr(buffer, ')');
@@ -139,16 +132,9 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
         if (sc_clk_tck == -2) {
             return PROCESS_ITER_ERROR;
         }
-        errno = 0;
         sc_clk_tck = sysconf(_SC_CLK_TCK);
         if (sc_clk_tck <= 0) {
             /* Keep the cache negative to avoid a zero divisor. */
-            if (errno != 0) {
-                perror("sysconf(_SC_CLK_TCK)");
-            } else {
-                fprintf(stderr, "sysconf(_SC_CLK_TCK) returned %ld\n",
-                        sc_clk_tck);
-            }
             sc_clk_tck = -2;
             return PROCESS_ITER_ERROR;
         }
@@ -167,9 +153,7 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
     }
     buffer = read_file_contents(cmdline_path);
     if (buffer == NULL) {
-        read_result = classify_process_read_error();
-        report_process_read_error(read_result, "read /proc cmdline");
-        return read_result;
+        return classify_process_read_error();
     }
     /* Copy only the bytes present; proc was zeroed at entry. */
     cmd_len = strlen(buffer);
@@ -284,7 +268,6 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (ret == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
-        clear_process_read_error_streak();
         return ret == 0 ? 0 : -1;
     }
 
@@ -304,7 +287,6 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (dir_entry == NULL) {
             if (errno != 0) {
                 /* A directory-stream failure is never a completed scan. */
-                report_process_read_error(PROCESS_ITER_ERROR, "readdir /proc");
                 iter->end_of_processes = 1;
                 return PROCESS_ITER_ERROR;
             }
@@ -336,11 +318,9 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_ret != 0) {
             continue;
         }
-        clear_process_read_error_streak();
         return 0;
     }
     iter->end_of_processes = 1;
-    clear_process_read_error_streak();
     return -1;
 }
 
@@ -359,7 +339,6 @@ int close_process_iterator(struct process_iterator *iter) {
     }
 
     if (iter->proc_dir != NULL) {
-        /* Callers report close failures once per streak with their context. */
         ret = closedir(iter->proc_dir);
     }
     memset(iter, 0, sizeof(*iter));

@@ -29,7 +29,6 @@
 #include "../src/child_wait.h"
 #include "../src/cli.h"
 #include "../src/cpu_count.h"
-#include "../src/diagnostic_streak.h"
 #include "../src/exec_sync.h"
 #include "../src/file_io.h"
 #include "../src/limit_process.h"
@@ -3580,7 +3579,7 @@ static void test_process_iterator_hard_read_error(void) {
     exit_code = WEXITSTATUS(status);
     assert(exit_code == EXIT_SUCCESS);
     assert_hit = strstr(capture, "read /proc stat:");
-    assert(assert_hit != NULL);
+    assert(assert_hit == NULL);
     free(capture);
 }
 
@@ -3627,7 +3626,6 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         filter.pid = 0;
         filter.include_children = 0;
         filter.read_cmd = 0;
-        clear_process_read_error_streak();
 
         assert_rc = init_process_iterator(&iter, &filter);
         if (assert_rc != 0) {
@@ -3661,7 +3659,6 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
             _exit(EXIT_FAILURE);
         }
 
-        clear_process_read_error_streak();
         assert_rc = init_process_iterator(&iter, &filter);
         if (assert_rc != 0) {
             _exit(EXIT_FAILURE);
@@ -3712,7 +3709,7 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         walk = strstr(walk + 1, "readdir /proc");
     }
     free(capture);
-    assert(report_count == 2);
+    assert(report_count == 0);
 }
 #endif
 
@@ -7735,7 +7732,7 @@ static void test_limit_process_basic(void) {
             return;
         }
         /* limiter_pid == 0: CPU limiter process */
-        limit_process(child_pid, cpu_usage_limit, 1, 0, 0, UNKNOWN_START_TIME);
+        limit_process(child_pid, cpu_usage_limit, 1, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
 
@@ -7802,7 +7799,7 @@ static void test_limit_process_exits_early(void) {
     assert(waited_pid == child_pid);
 
     /* limit_process must handle an already-gone process gracefully */
-    limit_process(child_pid, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+    limit_process(child_pid, 0.5, 0, 0, UNKNOWN_START_TIME);
 }
 
 /**
@@ -7832,7 +7829,7 @@ static void test_limit_process_verbose(void) {
             waited_pid = waitpid(child_pid, NULL, 0);
         } while (waited_pid == -1 && errno == EINTR);
         assert(waited_pid == child_pid);
-        limit_process(child_pid, 0.5, 0, 1, 0,
+        limit_process(child_pid, 0.5, 0, 1,
                       UNKNOWN_START_TIME); /* verbose = 1 */
         _exit(EXIT_SUCCESS);
     }
@@ -7865,7 +7862,7 @@ static void test_limit_process_include_children(void) {
         waited_pid = waitpid(child_pid, NULL, 0);
     } while (waited_pid == -1 && errno == EINTR);
     assert(waited_pid == child_pid);
-    limit_process(child_pid, 0.5, 1, 0, 0,
+    limit_process(child_pid, 0.5, 1, 0,
                   UNKNOWN_START_TIME); /* include_children=1 */
 }
 
@@ -8019,7 +8016,7 @@ static void test_limit_process_resumes_orphaned_descendant(void) {
         ret = close(heartbeat[0]);
         assert(ret == 0);
         configure_signal_handler();
-        limit_process(target_pid, cpu_usage_limit, 1, 0, 0, UNKNOWN_START_TIME);
+        limit_process(target_pid, cpu_usage_limit, 1, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
 
@@ -8154,7 +8151,7 @@ static void test_limit_process_race_process_exits_on_sigcont(void) {
              * Very low CPU limit forces short work slots and long sleep
              * slots, exercising SIGSTOP/SIGCONT cycles quickly.
              */
-            limit_process(target_pid, 0.001, 0, 0, 0, UNKNOWN_START_TIME);
+            limit_process(target_pid, 0.001, 0, 0, UNKNOWN_START_TIME);
             _exit(EXIT_SUCCESS);
         }
 
@@ -8245,7 +8242,7 @@ static void test_limit_process_race_quit_during_sleep(void) {
         }
         close(ready_pipe[1]);
 
-        limit_process(target_pid, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+        limit_process(target_pid, 0.5, 0, 0, UNKNOWN_START_TIME);
         /*
          * limit_process always resumes all stopped processes before
          * returning, so target_pid should be in a runnable state here.
@@ -12008,7 +12005,6 @@ static int seam_limit_status_script[SEAM_STATUS_SCRIPT_MAX];
  * way to see that a completed run resets the streak when limit_process()
  * itself is replaced by the script.
  */
-static unsigned int seam_limit_prior_failures[SEAM_STATUS_SCRIPT_MAX + 1];
 
 /**
  * @brief Entries of @ref seam_limit_status_script that are armed; 0 = off.
@@ -12275,8 +12271,8 @@ static int seam_next_process_served = 0;
  *
  * Used to drive limit_process() down its error path: the group is built and
  * a member stopped on the first cycle, then the scan fails so the loop breaks
- * and must resume the group through its own cleanup (no atexit, and crucially
- * no exit() that would strand a stopped process).
+ * and must resume the group through its own cleanup (no exit hook, and
+ * crucially no exit() that would strand a stopped process).
  */
 static int seam_fail_update_after = 0;
 /**
@@ -12299,7 +12295,6 @@ extern "C" {
 /* Hooks that park a call site on a barrier driven by the test. */
 int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
-                                unsigned int prior_scan_failures,
                                 double expected_start_time);
 pid_t cpulimit_test_waitpid(pid_t pid, int *status, int options);
 void *cpulimit_test_malloc(size_t size);
@@ -12395,7 +12390,6 @@ static void seam_reset(void) {
     seam_limit_process_status = LIMIT_PROCESS_OK;
     seam_limit_status_script_len = 0;
     seam_limit_status_script_next = 0;
-    memset(seam_limit_prior_failures, 0, sizeof(seam_limit_prior_failures));
     seam_limit_process_calls = 0;
     seam_hook_waitpid = 0;
     seam_limit_announce_fd = -1;
@@ -13286,7 +13280,7 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
     driver = fork();
     assert(driver >= 0);
     if (driver == 0) {
-        int mode_result, dup_result, prior_ok;
+        int mode_result, dup_result;
         struct seam_proc *frame;
 
         close(err_pipe[0]);
@@ -13323,14 +13317,9 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
         }
         close(err_pipe[1]);
         mode_result = run_pid_or_exe_mode(&cfg);
-        prior_ok = seam_limit_prior_failures[0] == 0 &&
-                   seam_limit_prior_failures[1] == 1 &&
-                   seam_limit_prior_failures[2] == 2 &&
-                   seam_limit_prior_failures[3] == 0;
         free(frame);
         close(STDERR_FILENO);
-        _exit(prior_ok && mode_result == EXIT_SUCCESS ? EXIT_SUCCESS
-                                                      : EXIT_FAILURE);
+        _exit(mode_result == EXIT_SUCCESS ? EXIT_SUCCESS : EXIT_FAILURE);
     }
     close(err_pipe[1]);
     close(announce_pipe[1]);
@@ -13375,7 +13364,7 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -13415,7 +13404,7 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
     driver = fork();
     assert(driver >= 0);
     if (driver == 0) {
-        int mode_result, dup_result, prior_ok;
+        int mode_result, dup_result;
         struct seam_proc *frame;
 
         close(err_pipe[0]);
@@ -13446,14 +13435,9 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
         }
         close(err_pipe[1]);
         mode_result = run_pid_or_exe_mode(&cfg);
-        prior_ok = seam_limit_prior_failures[0] == 0 &&
-                   seam_limit_prior_failures[1] == 1 &&
-                   seam_limit_prior_failures[2] == 0 &&
-                   seam_limit_prior_failures[3] == 1;
         free(frame);
         close(STDERR_FILENO);
-        _exit(prior_ok && mode_result == EXIT_FAILURE ? EXIT_SUCCESS
-                                                      : EXIT_FAILURE);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
     }
     close(err_pipe[1]);
 
@@ -13485,7 +13469,7 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -13855,7 +13839,7 @@ static void test_get_process_start_time_reports_scan_error(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -13938,7 +13922,7 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -14072,7 +14056,7 @@ static void test_non_verbose_scan_error_not_spammed(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
     assert(clock_lines == 0);
-    assert(scan_lines == 1);
+    assert(scan_lines == 0);
     free(capture);
 }
 
@@ -14818,7 +14802,7 @@ static void test_drive_limit_process_shutdown(int fail_call, int expect_status,
         seam_fail_call = fail_call;
         seam_fail_span = 100;
         seam_fail_errno = EPERM;
-        limit_ret = limit_process(target, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+        limit_ret = limit_process(target, 0.5, 0, 0, UNKNOWN_START_TIME);
         /* Re-enable real signals before reaping the target. */
         seam_fail_call = 0;
         seam_fail_errno = 0;
@@ -14991,7 +14975,7 @@ static void test_drive_limit_process_left_group(int inject_errno,
         seam_fail_call = 2; /* the SIGSTOP lands, the SIGCONT fails */
         seam_fail_span = 100;
         seam_fail_errno = inject_errno;
-        limit_ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0,
+        limit_ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0,
                                   UNKNOWN_START_TIME);
         seam_active = 0;
         seam_fail_call = 0;
@@ -15103,7 +15087,7 @@ static void test_limit_process_unrecorded_stop_undo_failure(void) {
 
     test_mute_output();
     status =
-        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
 
     seam_active = 0;
@@ -15681,8 +15665,7 @@ static void test_process_set_throttles_repeated_sigcont_failure(void) {
          p = strstr(p + 1, "kill -CONT")) {
         warn_count++;
     }
-    assert(warn_count >= 1); /* the first failure is always reported */
-    assert(warn_count <= 2); /* identical repeats are throttled */
+    assert(warn_count == 100); /* every failure is reported with -v */
     free(err_buf);
 }
 
@@ -15892,7 +15875,7 @@ static void test_process_set_reports_each_member_stop_failure(void) {
          * gate is what keeps the second round silent.
          */
         process_set_send_signal(&proc_set, SIGSTOP, 1);
-        /* A second round must stay silent: one warning per member. */
+        /* The second round reports each failing member again. */
         process_set_send_signal(&proc_set, SIGSTOP, 1);
         seam_active = 0;
         seam_fail_call = 0;
@@ -15927,12 +15910,12 @@ static void test_process_set_reports_each_member_stop_failure(void) {
     assert_rc = WIFEXITED(status);
     assert_rc2 = WEXITSTATUS(status);
     assert(assert_rc && assert_rc2 == EXIT_SUCCESS);
-    /* One warning per member, and no more from the repeated round. */
+    /* Every failing member is reported on every verbose round. */
     for (p = strstr(err_buf, "stays tracked but cannot be limited"); p != NULL;
          p = strstr(p + 1, "stays tracked but cannot be limited")) {
         warn_count++;
     }
-    assert(warn_count == 2);
+    assert(warn_count == 4);
     free(err_buf);
 }
 
@@ -17002,8 +16985,6 @@ int cpulimit_test_getloadavg(double *loadavg, int nelem) {
  * @param cpu_limit CPU limit (ignored while parked)
  * @param include_children Descendant flag (ignored while parked)
  * @param verbose Verbosity (ignored while parked)
- * @param prior_scan_failures Number of pre-existing scan failures
- *                           (ignored while parked)
  *
  * Announces itself, then blocks until the driving test releases it, so
  * the test can deliver a termination signal while the limiter is still
@@ -17017,21 +16998,16 @@ int cpulimit_test_getloadavg(double *loadavg, int nelem) {
 /* cppcheck-suppress unusedFunction */
 int cpulimit_test_limit_process(pid_t pid, double cpu_limit,
                                 int include_children, int verbose,
-                                unsigned int prior_scan_failures,
                                 double expected_start_time) {
     char go;
     if (!seam_hook_limit_process) {
         return limit_process(pid, cpu_limit, include_children, verbose,
-                             prior_scan_failures, expected_start_time);
+                             expected_start_time);
     }
     (void)pid;
     (void)cpu_limit;
     (void)include_children;
     (void)verbose;
-    if (seam_limit_process_calls <= SEAM_STATUS_SCRIPT_MAX) {
-        seam_limit_prior_failures[seam_limit_process_calls] =
-            prior_scan_failures;
-    }
     if (seam_limit_announce_fd >= 0 &&
         write(seam_limit_announce_fd, "L", 1) != 1) {
         /* Nobody is listening; the barrier is advisory. */
@@ -17150,7 +17126,7 @@ static int seam_run_smoke_limit(void) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(visible);
@@ -17186,7 +17162,7 @@ static int seam_run_clock_jump_limit(void) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(visible);
@@ -17296,7 +17272,7 @@ static int seam_run_group_limit(int reuse_cycle, int fail_call) {
     seam_push_frame(NULL, 0);
 
     seam_active = 1;
-    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 1, 0, 0, UNKNOWN_START_TIME);
+    limit_process((pid_t)SEAM_TARGET_PID, 0.5, 1, 0, UNKNOWN_START_TIME);
     seam_active = 0;
 
     free(both);
@@ -17912,7 +17888,7 @@ static pid_t seam_fork_scripted_limiter(int sleep_call, int announce_fd,
     if (limiter_pid == 0) {
         alarm(60);
         configure_signal_handler();
-        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
         _exit(EXIT_SUCCESS);
     }
     return limiter_pid;
@@ -18911,14 +18887,14 @@ static void run_cli_tests(void) {
 }
 
 /**
- * @brief SIGCONT handler for the atexit victim: leaves at once
+ * @brief SIGCONT handler for the resume victim: leaves at once
  *
  * @param sig Signal number that triggered the handler
  *
  * @note Runs in the victim child only. _exit() is async-signal-safe, so the
  *       handler stays usable from a signal context.
  */
-static void atexit_victim_on_sigcont(int sig) {
+static void resume_victim_on_sigcont(int sig) {
     (void)sig;
     _exit(EXIT_SUCCESS);
 }
@@ -18930,7 +18906,7 @@ static void atexit_victim_on_sigcont(int sig) {
  *       timeout loop while stopped, so a victim that is still stopped when
  *       the driver has exited proves no SIGCONT ever arrived.
  */
-static void atexit_victim_child(void) {
+static void resume_victim_child(void) {
     const struct timespec tick = {0, 100000000L};
     struct timespec remaining;
     int i;
@@ -18941,7 +18917,7 @@ static void atexit_victim_child(void) {
      * caller over the per-function stack budget once the compiler inlines
      * this single-call helper.
      */
-    if (signal(SIGCONT, atexit_victim_on_sigcont) == SIG_ERR) {
+    if (signal(SIGCONT, resume_victim_on_sigcont) == SIG_ERR) {
         _exit(EXIT_FAILURE);
     }
 
@@ -18970,7 +18946,7 @@ static void loop_exit_driver_child(pid_t victim) {
     (void)victim;
     /* The forced scan failure is announced on stderr; the exit path is not. */
     test_mute_output();
-    limit_process(victim, 0.5, 0, 0, 0, UNKNOWN_START_TIME);
+    limit_process(victim, 0.5, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
     seam_reset();
     _exit(0);
@@ -18982,8 +18958,8 @@ static void loop_exit_driver_child(pid_t victim) {
  * @note The group is built and a member is stopped on the first cycle; the
  *       very next scan is forced to fail (update_process_set() returns -1 via
  *       the seam). limit_process() must then break its loop and run its own
- *       cleanup, which sends SIGCONT to the still-stopped member -- no atexit,
- *       and no exit() left in the loop that would strand the process. The
+ *       cleanup, which sends SIGCONT to the still-stopped member -- no exit
+ * hook, and no exit() left in the loop that would strand the process. The
  *       victim leaves as soon as it is continued, so a victim still stopped
  *       afterwards means the cleanup never ran.
  */
@@ -18995,7 +18971,7 @@ static void test_process_set_resumes_stopped_on_loop_exit(void) {
     victim = fork();
     assert(victim >= 0);
     if (victim == 0) {
-        atexit_victim_child();
+        resume_victim_child();
     }
 
     driver = fork();
@@ -19113,7 +19089,7 @@ static void scan_failure_driver_child(int write_fd, int verbose) {
      * not depend on it, and is asserted either way through this child's
      * exit status.
      */
-    ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, verbose, 0,
+    ret = limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, verbose,
                         UNKNOWN_START_TIME);
     seam_active = 0;
     free(visible);
@@ -19298,7 +19274,7 @@ static void test_limit_process_rejects_zombie_target(void) {
         }
         seam_reset();
         configure_signal_handler();
-        limit_ret = limit_process(zombie, 0.5, 0, 0, 1, UNKNOWN_START_TIME);
+        limit_ret = limit_process(zombie, 0.5, 0, 0, UNKNOWN_START_TIME);
         waitpid(zombie, NULL, 0);
         _exit(limit_ret != LIMIT_PROCESS_OK ? EXIT_SUCCESS : EXIT_FAILURE);
 #else
@@ -20300,7 +20276,7 @@ static void test_process_set_resumes_without_proc_list(void) {
     victim = fork();
     assert(victim >= 0);
     if (victim == 0) {
-        atexit_victim_child();
+        resume_victim_child();
     }
 
     remaining.tv_sec = 0;
@@ -21319,7 +21295,7 @@ static void test_limit_process_prefers_replacement_over_scan_failure(void) {
 
     seam_active = 1;
     seam_close_fails_after = 1;
-    status = limit_process(child, 50.0, 0, 0, 0, UNKNOWN_START_TIME);
+    status = limit_process(child, 50.0, 0, 0, UNKNOWN_START_TIME);
     seam_close_fails_after = 0;
     seam_active = 0;
     seam_reset();
@@ -22263,7 +22239,7 @@ static void check_resume_gate_report(int verbose, int expect_benign,
  *       warnings are therefore narration. See check_resume_gate_report().
  */
 static void test_resume_warning_gate_counts_severity_levels(void) {
-    check_resume_gate_report(1, 2, 2);
+    check_resume_gate_report(1, 2, 4);
 }
 
 /**
@@ -22679,7 +22655,7 @@ static void test_limit_process_scan_failed_and_stranded(void) {
 
     /* The stranded-group warnings are the code's, not the test's report. */
     test_mute_output();
-    rc = limit_process(child, 0.01, 0, 0, 0, UNKNOWN_START_TIME);
+    rc = limit_process(child, 0.01, 0, 0, UNKNOWN_START_TIME);
     test_unmute_output();
     assert(rc == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED);
 
@@ -22769,100 +22745,6 @@ static void run_time_util_module_tests(void) {
 }
 
 /**
- * @brief Allocation failures are reported once per site per streak
- *
- * @note Polling loops retry allocations, so a persistent failure at one site
- *       must not print every cycle. A different site has its own streak, and
- *       a success at a different site must not clear it.
- */
-static void test_allocation_failure_reports_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, count_a, count_b;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result;
-        const char *msg_a = "Memory allocation failed for the new list node";
-        const char *msg_b =
-            "Memory allocation failed for the process start-time probe";
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        clear_allocation_failure_streak(msg_a);
-        report_allocation_failure(msg_a);
-        report_allocation_failure(msg_a);
-        report_allocation_failure(msg_b);
-        report_allocation_failure(msg_b);
-        clear_allocation_failure_streak(msg_a);
-        report_allocation_failure(msg_b);
-        clear_allocation_failure_streak(msg_b);
-        report_allocation_failure(msg_b);
-        clear_allocation_failure_streak(msg_b);
-        report_allocation_failure(msg_a);
-
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    count_a = 0;
-    walk = strstr(capture, "Memory allocation failed for the new list node");
-    while (walk != NULL) {
-        count_a++;
-        walk =
-            strstr(walk + 1, "Memory allocation failed for the new list node");
-    }
-    count_b = 0;
-    walk = strstr(capture,
-                  "Memory allocation failed for the process start-time probe");
-    while (walk != NULL) {
-        count_b++;
-        walk = strstr(walk + 1,
-                      "Memory allocation failed for the process start-time "
-                      "probe");
-    }
-    assert(count_a == 2);
-    assert(count_b == 2);
-    free(capture);
-}
-
-/**
  * @brief Test replacements must forward to the real operations
  *
  * @note The build files rename libc calls only in test-built translation
@@ -22892,153 +22774,6 @@ static void test_util_syscall_wrappers(void) {
 }
 
 /**
- * @brief Long allocation diagnostics keep one report per streak
- *
- * @note A fixed-size streak key truncated long messages. The second identical
- *       report then compared unequal and printed again. The key must retain
- *       the whole message so the streak is suppressed correctly.
- */
-static void test_allocation_failure_streak_keeps_long_messages(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, waited, count;
-    pid_t child;
-    size_t total = 0, prefix_len, message_len;
-    char *capture, *message;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    message = (char *)malloc(600);
-    assert(message != NULL);
-    prefix_len = strlen("Memory allocation failed for a long diagnostic ");
-    message_len = 599;
-    memcpy(message, "Memory allocation failed for a long diagnostic ",
-           prefix_len);
-    memset(message + prefix_len, 'A', message_len - prefix_len);
-    message[message_len] = '\0';
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result;
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-        clear_allocation_failure_streak(message);
-        report_allocation_failure(message);
-        report_allocation_failure(message);
-        clear_allocation_failure_streak(message);
-        report_allocation_failure(message);
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(2048);
-    assert(capture != NULL);
-    while (total < 2047) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 2047 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    assert(exited);
-    exit_code = WEXITSTATUS(status);
-    assert(exit_code == EXIT_SUCCESS);
-
-    count = 0;
-    for (walk = capture; *walk != '\0'; walk++) {
-        if (*walk == '\n') {
-            count++;
-        }
-    }
-    assert(count == 2);
-    free(capture);
-    free(message);
-}
-
-/**
- * @brief A failed diagnostic-key allocation is fatal
- *
- * @note Malloc injection fails the key copy, so the reporter must print an
- *       error and terminate immediately instead of falling back to printing
- *       the caller's message again.
- */
-static void test_allocation_failure_reports_when_key_allocation_fails(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, count = 0;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        const char *message = "Memory allocation failed for a diagnostic key";
-        int dup_result;
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-        clear_allocation_failure_streak(message);
-        seam_malloc_fails = 1;
-        report_allocation_failure(message);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-    capture = (char *)malloc(512);
-    assert(capture != NULL);
-    while (total < 511) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 511 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    assert(exited);
-    exit_code = WEXITSTATUS(status);
-    assert(exit_code == EXIT_FAILURE);
-    assert(strstr(capture, "Memory allocation failed for diagnostic key") !=
-           NULL);
-    for (walk = capture; *walk != '\0'; walk++) {
-        if (*walk == '\n') {
-            count++;
-        }
-    }
-    assert(count == 1);
-    free(capture);
-}
-
-/**
  * @brief Run the UTIL MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -23056,9 +22791,6 @@ static void run_util_module_tests(void) {
     RUN_TEST(test_util_long_to_pid_t);
     RUN_TEST(test_util_getloadavg_validates_sample_count);
     RUN_TEST(test_util_syscall_wrappers);
-    RUN_TEST(test_allocation_failure_reports_once_per_streak);
-    RUN_TEST(test_allocation_failure_streak_keeps_long_messages);
-    RUN_TEST(test_allocation_failure_reports_when_key_allocation_fails);
 #if defined(__linux__)
     RUN_TEST(test_util_read_file_contents);
     RUN_TEST(test_util_read_file_contents_errno);
@@ -23239,401 +22971,6 @@ static void run_signal_handler_module_tests(void) {
     RUN_TEST(test_signal_handler_race_rapid_all_signals);
 }
 
-/**
- * @brief Hard process-read errors are reported once per streak
- *
- * @note A persistent hard error must not print every time. Both a completed
- *       read and a benign classification clear the streak, so a later hard
- *       error is reported again.
- */
-static void test_process_read_error_reports_hard_error_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result, result;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        clear_process_read_error_streak();
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EACCES;
-        (void)classify_process_read_error();
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    report_count = 0;
-    walk = strstr(capture, "proc_pidinfo:");
-    while (walk != NULL) {
-        report_count++;
-        walk = strstr(walk + 1, "proc_pidinfo:");
-    }
-    assert(report_count == 3);
-    free(capture);
-}
-
-/**
- * @brief Iterator setup diagnostics are limited to once per streak
- *
- * @note A persistent /proc or kvm setup failure would otherwise print the
- *       same backend line on every polling cycle. Distinct messages get
- *       distinct streaks, and an explicit clear starts a new one.
- */
-static void test_iterator_diagnostic_reports_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, count_a, count_b;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        clear_iterator_diagnostic_streak();
-        report_iterator_diagnostic("opendir: Permission denied");
-        report_iterator_diagnostic("opendir: Permission denied");
-        report_iterator_diagnostic("kvm_getprocs: Input/output error");
-        report_iterator_diagnostic("kvm_getprocs: Input/output error");
-        report_iterator_diagnostic("opendir: Permission denied");
-        clear_iterator_diagnostic_streak();
-        report_iterator_diagnostic("opendir: Permission denied");
-
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    count_a = 0;
-    walk = strstr(capture, "opendir: Permission denied");
-    while (walk != NULL) {
-        count_a++;
-        walk = strstr(walk + 1, "opendir: Permission denied");
-    }
-    count_b = 0;
-    walk = strstr(capture, "kvm_getprocs: Input/output error");
-    while (walk != NULL) {
-        count_b++;
-        walk = strstr(walk + 1, "kvm_getprocs: Input/output error");
-    }
-    assert(count_a == 3);
-    assert(count_b == 1);
-    free(capture);
-}
-
-/**
- * @brief Long iterator diagnostics must still deduplicate by full message
- *
- * @note A truncated streak key repeats the same long message on every
- *       polling cycle. Two identical messages longer than any fixed key
- *       must produce exactly one line until the streak is cleared.
- */
-static void test_iterator_diagnostic_dedups_long_messages(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, count;
-    pid_t child, waited;
-    size_t total = 0, prefix_len, message_len;
-    char *capture, *message, *walk;
-
-    message_len = 320;
-    message = (char *)malloc(message_len);
-    assert(message != NULL);
-    memset(message, 'x', message_len);
-    message[message_len - 1] = '\0';
-    prefix_len = sizeof("long diagnostic: ") - 1;
-    memcpy(message, "long diagnostic: ", prefix_len);
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        clear_iterator_diagnostic_streak();
-        report_iterator_diagnostic(message);
-        report_iterator_diagnostic(message);
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    count = 0;
-    walk = strstr(capture, "long diagnostic: ");
-    while (walk != NULL) {
-        count++;
-        walk = strstr(walk + 1, "long diagnostic: ");
-    }
-    assert(count == 1);
-    free(capture);
-    free(message);
-}
-
-/**
- * @brief A successful single-PID iteration must end a diagnostic streak
- */
-static void test_single_pid_iteration_clears_diagnostic_streak(void) {
-    struct process_iterator iter;
-    struct process_filter filter;
-    int err_pipe[2], status, exited, exit_code, assert_rc, count;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result, init_result;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-        clear_iterator_diagnostic_streak();
-        report_iterator_diagnostic("single-pid streak probe");
-        filter.pid = getpid();
-        filter.include_children = 0;
-        filter.read_cmd = 0;
-        init_result = init_process_iterator(&iter, &filter);
-        close_process_iterator(&iter);
-        if (init_result != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        report_iterator_diagnostic("single-pid streak probe");
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    assert(exited);
-    exit_code = WEXITSTATUS(status);
-    assert(exit_code == EXIT_SUCCESS);
-    count = 0;
-    walk = strstr(capture, "single-pid streak probe");
-    while (walk != NULL) {
-        count++;
-        walk = strstr(walk + 1, "single-pid streak probe");
-    }
-    assert(count == 2);
-    free(capture);
-}
-
-/**
- * @brief Benign process-read errno values must not print hard errors
- *
- * @note macOS used to call perror() for EACCES, ENOENT and EINVAL even though
- *       the shared classifier treats them as normal process-lifetime races.
- *       The child drives one benign and one hard error through the shared
- *       reporter; exactly one diagnostic must reach stderr.
- */
-static void test_process_read_error_report_only_for_hard_errors(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result, result;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        errno = EACCES;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    report_count = 0;
-    walk = strstr(capture, "proc_pidinfo:");
-    while (walk != NULL) {
-        report_count++;
-        walk = strstr(walk + 1, "proc_pidinfo:");
-    }
-    assert(report_count == 1);
-    free(capture);
-}
-
 #if defined(__linux__)
 /**
  * @brief close_process_iterator() must not print an unthrottled diagnostic
@@ -23776,11 +23113,6 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_close_iterator_does_not_print_directly);
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
-    RUN_TEST(test_process_read_error_report_only_for_hard_errors);
-    RUN_TEST(test_process_read_error_reports_hard_error_once_per_streak);
-    RUN_TEST(test_iterator_diagnostic_reports_once_per_streak);
-    RUN_TEST(test_iterator_diagnostic_dedups_long_messages);
-    RUN_TEST(test_single_pid_iteration_clears_diagnostic_streak);
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);
     RUN_TEST(test_process_iterator_getppid_of_edges);
@@ -23896,7 +23228,7 @@ static void test_find_by_name_streak_clears_after_partial_scan(void) {
         report_count++;
         walk = strstr(walk + 1, "Failed to initialize process iterator");
     }
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -23978,7 +23310,7 @@ static void test_find_by_name_reports_init_error_once_per_streak(void) {
         report_count++;
         walk = strstr(walk + 1, "Failed to initialize process iterator");
     }
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -24063,8 +23395,8 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
         close_count++;
         walk = strstr(walk + 1, "Failed to close process iterator");
     }
-    assert(init_count == 1);
-    assert(close_count == 1);
+    assert(init_count == 0);
+    assert(close_count == 0);
     free(capture);
 }
 
@@ -24255,7 +23587,7 @@ static void test_process_has_other_name_close_streak_clears(void) {
         walk = strstr(walk + 1, "Failed to close process iterator");
     }
     free(capture);
-    assert(report_count == 2);
+    assert(report_count == 0);
 }
 
 /**
@@ -24352,7 +23684,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         walk = strstr(walk + 1, "Failed to read process name for verification");
     }
     free(capture);
-    assert(report_count == 1);
+    assert(report_count == 0);
 }
 
 /**
@@ -25119,6 +24451,5 @@ int main(int argc, char *argv[]) {
 
     printf("\n=== ALL TESTS PASSED ===\n");
 
-    diagnostic_streak_cleanup_all();
     return 0;
 }

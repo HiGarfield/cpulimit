@@ -51,8 +51,8 @@ int run_command_mode(const struct cpulimit_cfg *cfg);
  *
  * Lazy mode makes one attempt. Otherwise the run keeps re-resolving and
  * re-limiting until a group-building failure or a stranded member ends it;
- * a scan failure after the group is built is reported once per streak and
- * retried. cpulimit itself is never a target.
+ * a scan failure after the group is built is retried. cpulimit itself is
+ * never a target.
  *
  * @note A PID target always runs in lazy mode, even without -z.
  */

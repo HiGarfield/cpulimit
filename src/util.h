@@ -107,25 +107,6 @@ int cpulimit_getloadavg(double *loadavg, int nelem);
  */
 pid_t long_to_pid_t(long long_pid);
 
-/**
- * @brief Report one allocation failure per consecutive streak.
- *
- * @param message Fully formatted allocation diagnostic.
- *
- * @note Polling loops retry allocations, so an unconditional report would
- *       flood stderr under sustained memory pressure.
- */
-void report_allocation_failure(const char *message);
-
-/**
- * @brief End one allocation failure streak after a successful allocation.
- *
- * @param message Diagnostic previously passed to report_allocation_failure().
- *
- * @note A success at a different allocation site must not clear this streak.
- */
-void clear_allocation_failure_streak(const char *message);
-
 #ifdef __cplusplus
 }
 #endif

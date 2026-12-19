@@ -142,44 +142,14 @@ static double get_dynamic_time_slot(struct dynamic_time_slot_ctx *ctx) {
 }
 
 /**
- * @brief Print the reason recorded by a failed process-set update.
- *
- * @param scan_error One of the PROCESS_SET_SCAN_* codes.
- *
- * @note Called at most once per scan-failure streak, and only with -v, so a
- *       persistent error cannot spam a silent watch run.
- */
-static void report_scan_error_detail(int scan_error) {
-    switch (scan_error) {
-    case PROCESS_SET_SCAN_CLOCK:
-        fprintf(stderr, "Reason: clock read failed\n");
-        break;
-    case PROCESS_SET_SCAN_ALLOC:
-        fprintf(stderr, "Reason: process record allocation failed\n");
-        break;
-    case PROCESS_SET_SCAN_INIT:
-        fprintf(stderr, "Reason: process iterator initialization failed\n");
-        break;
-    case PROCESS_SET_SCAN_CLOSE:
-        fprintf(stderr, "Reason: process iterator close failed\n");
-        break;
-    case PROCESS_SET_SCAN_TABLE:
-        fprintf(stderr, "Reason: process table read failed\n");
-        break;
-    default:
-        break;
-    }
-}
-
-/**
  * @brief Enforce a CPU usage limit on a process or process set.
  *
  * @param pid PID of the target.
  * @param cpu_limit Limit in core equivalents, in (0, N_CPU].
  * @param include_children Non-zero to include descendants.
  * @param verbose Non-zero to print statistics and per-attempt diagnostics.
- * @param prior_scan_failures Consecutive scan failures already recorded, so
- *        the scan diagnostic prints once per streak.
+ * @param expected_start_time Start time observed when the target was
+ *        resolved, or UNKNOWN_START_TIME when no identity was captured.
  * @return One of the LIMIT_PROCESS_* codes; every non-OK value means the
  *         target is no longer limited.
  *
@@ -188,8 +158,7 @@ static void report_scan_error_detail(int scan_error) {
  */
 
 int limit_process(pid_t pid, double cpu_limit, int include_children,
-                  int verbose, unsigned int prior_scan_failures,
-                  double expected_start_time) {
+                  int verbose, double expected_start_time) {
     struct process_set proc_set;
     struct dynamic_time_slot_ctx time_slot_ctx = {BASE_TIME_SLOT_US, 0, {0, 0}};
     int cycle_counter = 0, ncpu = get_ncpu();
@@ -242,13 +211,33 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
         }
 
         if (scan_ret != 0) {
-            /* Report a failed scan once per streak, and only with -v. */
-            if (prior_scan_failures == 0 && verbose) {
+            /* A failed scan is non-fatal here; only -v narrates it. */
+            if (verbose) {
                 fprintf(
                     stderr,
                     "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
                     (long)pid);
-                report_scan_error_detail(proc_set.scan_error);
+                switch (proc_set.scan_error) {
+                case PROCESS_SET_SCAN_CLOCK:
+                    fprintf(stderr, "Reason: clock read failed\n");
+                    break;
+                case PROCESS_SET_SCAN_ALLOC:
+                    fprintf(stderr,
+                            "Reason: process record allocation failed\n");
+                    break;
+                case PROCESS_SET_SCAN_INIT:
+                    fprintf(stderr,
+                            "Reason: process iterator initialization failed\n");
+                    break;
+                case PROCESS_SET_SCAN_CLOSE:
+                    fprintf(stderr, "Reason: process iterator close failed\n");
+                    break;
+                case PROCESS_SET_SCAN_TABLE:
+                    fprintf(stderr, "Reason: process table read failed\n");
+                    break;
+                default:
+                    break;
+                }
             }
             scan_failed = 1;
             break;

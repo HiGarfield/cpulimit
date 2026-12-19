@@ -27,11 +27,12 @@
 
 #include "list.h"
 #include "process_iterator.h"
-#include "signal_report.h"
 
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 /**
  * @brief Undo a suspension that could not be recorded.
@@ -88,7 +89,6 @@ int stopped_pids_record(struct list *stopped_pids, pid_t pid,
     if (rec != NULL) {
         rec->pid = pid;
         rec->start_time = start_time;
-        rec->warned = 0;
         if (add_list_elem(stopped_pids, rec) != NULL) {
             return 0;
         }
@@ -133,10 +133,12 @@ int stopped_pids_resume_departed(struct list *stopped_pids,
             /* Keep the record on a non-ESRCH failure for a later retry. */
             if (resumed && kill(pid, SIGCONT) != 0) {
                 int err = errno;
-                /* Warn once for a retained record. */
-                report_signal_failure(SIGCONT, pid, err,
-                                      verbose && !rec->warned, 1);
-                rec->warned = 1;
+                if (verbose && err != ESRCH) {
+                    fprintf(
+                        stderr,
+                        "Warning: cannot resume PID %ld with SIGCONT: %s\n         It may remain stopped; run 'kill -CONT %ld' to recover.\n",
+                        (long)pid, strerror(err), (long)pid);
+                }
                 if (err != ESRCH) {
                     failed++;
                     keep_record = 1;

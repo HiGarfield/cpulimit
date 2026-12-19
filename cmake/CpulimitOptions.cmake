@@ -261,7 +261,6 @@ set(CPULIMIT_SRC_COMMON
     ${PROJECT_SOURCE_DIR}/src/child_wait.c
     ${PROJECT_SOURCE_DIR}/src/cli.c
     ${PROJECT_SOURCE_DIR}/src/cpu_count.c
-    ${PROJECT_SOURCE_DIR}/src/diagnostic_streak.c
     ${PROJECT_SOURCE_DIR}/src/exec_sync.c
     ${PROJECT_SOURCE_DIR}/src/file_io.c
     ${PROJECT_SOURCE_DIR}/src/limit_process.c
@@ -278,7 +277,6 @@ set(CPULIMIT_SRC_COMMON
     ${PROJECT_SOURCE_DIR}/src/script_check.c
     ${PROJECT_SOURCE_DIR}/src/signal_forward.c
     ${PROJECT_SOURCE_DIR}/src/signal_handler.c
-    ${PROJECT_SOURCE_DIR}/src/signal_report.c
     ${PROJECT_SOURCE_DIR}/src/stopped_pids.c
     ${PROJECT_SOURCE_DIR}/src/time_util.c
     ${PROJECT_SOURCE_DIR}/src/util.c

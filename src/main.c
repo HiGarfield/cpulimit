@@ -24,7 +24,6 @@
 #endif
 
 #include "cli.h"
-#include "diagnostic_streak.h"
 #include "limiter.h"
 #include "signal_handler.h"
 #include "time_util.h"
@@ -54,6 +53,5 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    diagnostic_streak_cleanup_all();
     return status;
 }

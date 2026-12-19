@@ -90,7 +90,7 @@ struct process_set {
     struct list *proc_list;
 
     /**
-     * @brief Heap-allocated records (PID, start time, warning flag) for PIDs
+     * @brief Heap-allocated records (PID and start time) for PIDs
      *        this group suspended and has not resumed.
      */
     struct list *stopped_pids;
@@ -236,7 +236,7 @@ size_t process_set_member_count(const struct process_set *proc_set);
  *
  * @param proc_set Set to signal.
  * @param sig Signal number, e.g. SIGSTOP or SIGCONT.
- * @param verbose Non-zero to report a failed delivery, once per episode.
+ * @param verbose Non-zero to report a failed delivery.
  * @return Number of failures that may have left a member stopped; ESRCH and
  *         a benign SIGCONT failure do not count.
  *

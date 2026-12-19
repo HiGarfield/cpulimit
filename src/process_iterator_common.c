@@ -23,23 +23,13 @@
 #define _GNU_SOURCE
 #endif
 
-#include "diagnostic_streak.h"
 #include "process_iterator.h"
-#include "util.h"
 
 #include <errno.h>
 #include <float.h>
-#include <stddef.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
-
-/* One report per message keeps different iterator failures visible. */
-static int start_time_scan_error_reported = 0;
-static int start_time_close_error_reported = 0;
-static struct diagnostic_streak iterator_diagnostic;
-static int process_read_error_reported = 0;
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -54,7 +44,6 @@ static int process_read_error_reported = 0;
  *       PROCESS_ITER_ERROR directly.
  */
 int classify_process_read_error(void) {
-    int result;
     switch (errno) {
     case 0:
     case ENOENT:
@@ -62,16 +51,10 @@ int classify_process_read_error(void) {
     case EACCES:
     case EPERM:
     case EINVAL:
-        result = -1;
-        break;
+        return -1;
     default:
-        result = PROCESS_ITER_ERROR;
-        break;
+        return PROCESS_ITER_ERROR;
     }
-    if (result != PROCESS_ITER_ERROR) {
-        process_read_error_reported = 0;
-    }
-    return result;
 }
 
 /**
@@ -98,25 +81,6 @@ int start_time_matches(double a, double b) {
         tol = DBL_EPSILON;
     }
     return diff >= -tol && diff <= tol;
-}
-
-void report_iterator_diagnostic(const char *message) {
-    diagnostic_streak_report(&iterator_diagnostic, message, message);
-}
-
-void clear_iterator_diagnostic_streak(void) {
-    diagnostic_streak_clear(&iterator_diagnostic);
-}
-
-void report_process_read_error(int result, const char *context) {
-    if (result == PROCESS_ITER_ERROR && !process_read_error_reported) {
-        perror(context);
-        process_read_error_reported = 1;
-    }
-}
-
-void clear_process_read_error_streak(void) {
-    process_read_error_reported = 0;
 }
 
 /**
@@ -151,10 +115,8 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @param pid PID to query.
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
- * @note Used to confirm a PID still names the same process. A hard scan
- *       error is reported once per streak and still yields
- *       UNKNOWN_START_TIME. A failed iterator close is likewise reported once
- *       per streak and does not change the reading.
+ * @note Used to confirm a PID still names the same process. A failed scan or
+ *       iterator close yields UNKNOWN_START_TIME without changing state.
  */
 double get_process_start_time(pid_t pid) {
     struct process_iterator iter;
@@ -168,12 +130,8 @@ double get_process_start_time(pid_t pid) {
     }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
-        report_allocation_failure(
-            "Memory allocation failed for the process start-time probe");
         return UNKNOWN_START_TIME;
     }
-    clear_allocation_failure_streak(
-        "Memory allocation failed for the process start-time probe");
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
     if (init_process_iterator(&iter, &filter) != 0) {
@@ -188,28 +146,7 @@ double get_process_start_time(pid_t pid) {
         }
         scan_rc = get_next_process(&iter, proc);
     }
-    if (scan_rc == PROCESS_ITER_ERROR) {
-        if (!start_time_scan_error_reported) {
-            fprintf(
-                stderr,
-                "Failed to read start time for PID %ld: process scan error\n",
-                (long)pid);
-            start_time_scan_error_reported = 1;
-        }
-    } else {
-        /* A completed scan ends the streak, so a later error is new. */
-        start_time_scan_error_reported = 0;
-    }
-    /* A failed close does not change the reading already taken. */
-    if (close_process_iterator(&iter) != 0) {
-        if (!start_time_close_error_reported) {
-            fprintf(stderr, "Failed to close process iterator\n");
-            start_time_close_error_reported = 1;
-        }
-    } else {
-        /* A completed close ends the streak, so a later error is new. */
-        start_time_close_error_reported = 0;
-    }
+    (void)close_process_iterator(&iter);
     free(proc);
     return result;
 }

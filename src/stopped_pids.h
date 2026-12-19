@@ -48,11 +48,6 @@ struct stopped_pid_record {
      * @brief Process start time when suspended, or UNKNOWN_START_TIME.
      */
     double start_time;
-
-    /**
-     * @brief Non-zero once a failed deferred resume was reported for it.
-     */
-    int warned;
 };
 
 /**

@@ -25,8 +25,6 @@
 
 #include "util.h"
 
-#include "diagnostic_streak.h"
-
 #include <errno.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -40,17 +38,6 @@
 #include <mach/mach.h>
 #include <mach/thread_policy.h>
 #endif
-
-/* Allocation-failure diagnostics are throttled once per message streak. */
-static struct diagnostic_streak allocation_failure_streak;
-
-void report_allocation_failure(const char *message) {
-    diagnostic_streak_report(&allocation_failure_streak, message, message);
-}
-
-void clear_allocation_failure_streak(const char *message) {
-    diagnostic_streak_clear_key(&allocation_failure_streak, message);
-}
 
 /* uClibc/uClibc-ng before 1.0.42 lacks getloadavg(); use sysinfo() here. */
 #if defined(__linux__) && defined(__UCLIBC__) && defined(__UCLIBC_MAJOR__) &&  \

@@ -4,7 +4,6 @@ find_package(Threads REQUIRED)
 add_executable(busy
     busy.c
     ${PROJECT_SOURCE_DIR}/src/cpu_count.c
-    ${PROJECT_SOURCE_DIR}/src/diagnostic_streak.c
     ${PROJECT_SOURCE_DIR}/src/file_io.c
     ${PROJECT_SOURCE_DIR}/src/signal_handler.c
     ${PROJECT_SOURCE_DIR}/src/util.c
@@ -16,7 +15,6 @@ add_checked_flags(busy CPULIMIT_C_FLAGS)
 add_executable(multi_process_busy
     multi_process_busy.c
     ${PROJECT_SOURCE_DIR}/src/cpu_count.c
-    ${PROJECT_SOURCE_DIR}/src/diagnostic_streak.c
     ${PROJECT_SOURCE_DIR}/src/file_io.c
     ${PROJECT_SOURCE_DIR}/src/signal_handler.c
     ${PROJECT_SOURCE_DIR}/src/util.c
@@ -112,14 +110,11 @@ set(CPULIMIT_TEST_SEAM_STARTTIME_DEFINERS
 set(CPULIMIT_TEST_SEAM_LOADAVG_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/util.c)
 
-# child_exec.c is the malloc group's source; diagnostic_streak.c allocates
-# retained diagnostic keys and must observe the same failure injection.
-# util.c also receives the malloc rename through LOADAVG_DEFINITIONS, because
-# it defines cpulimit_getloadavg() and cannot join this group without losing
-# that rename exception.
+# child_exec.c is the malloc group's source. util.c also receives the malloc
+# rename through LOADAVG_DEFINITIONS, because it defines cpulimit_getloadavg()
+# and cannot join this group without losing that rename exception.
 set(CPULIMIT_TEST_SEAM_MALLOC_DEFINERS
-    ${PROJECT_SOURCE_DIR}/src/child_exec.c
-    ${PROJECT_SOURCE_DIR}/src/diagnostic_streak.c)
+    ${PROJECT_SOURCE_DIR}/src/child_exec.c)
 
 # The groups have to be disjoint: each source belongs to exactly one object
 # library so the seam definitions stay private to cpulimit_test. Directory

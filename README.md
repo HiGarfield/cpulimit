@@ -92,17 +92,16 @@ interchangeable; only the trailing link flag differs per platform
 
 ### Output
 
-Without `-v`, cpulimit prints no statistics or progress. It stays silent
-while a target has not appeared yet or refuses to be signalled. A non-lazy
-`-e` watch prints one line when a group scan fails and again when a failure
-recurs after an attempt without a scan failure; the watch keeps looking.
-Errors that end a run are also printed once: for example a lazy run whose
-target does not exist, a scan failure that ends a lazy run, or a process left
-stopped that only `kill -CONT` can recover.
+Without `-v`, cpulimit prints no statistics or progress. Non-fatal runtime
+conditions stay silent: a target that has not appeared yet, a target that
+refuses to be signalled, a retried scan failure, or a failed resume that the
+run continues past. Fatal errors that end a run are always printed, with or
+without `-v`: for example bad command-line arguments and their usage message,
+a lazy run whose target does not exist, a scan failure that ends a lazy run,
+or a process left stopped that only `kill -CONT` can recover.
 
-With `-v`, all of it is reported, including the per-cycle progress that a
-silent run withholds. Bad command-line arguments and their usage message are
-always printed, with or without `-v`.
+With `-v`, non-fatal conditions and the per-cycle progress are reported as
+they occur.
 
 **`-l LIMIT` is required.** It is a percentage of **one CPU core**: `-l 50`
 is half a core, `-l 100` is one fully used core, and the maximum is

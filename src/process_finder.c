@@ -25,83 +25,13 @@
 
 #include "process_finder.h"
 
-#include "diagnostic_streak.h"
 #include "path_util.h"
 #include "process_iterator.h"
-#include "util.h"
 
 #include <errno.h>
 #include <signal.h>
-#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
-#define FINDER_DIAGNOSTIC_KEY_SIZE 256
-
-/* Each lookup keeps its own streak so a clean lookup cannot clear another. */
-#define FINDER_DIAGNOSTIC_SLOT_FIND 0
-#define FINDER_DIAGNOSTIC_SLOT_VERIFY 1
-#define FINDER_DIAGNOSTIC_SLOT_INIT_NAME 2
-
-static struct diagnostic_streak find_diagnostic;
-static struct diagnostic_streak verify_diagnostic;
-static struct diagnostic_streak init_name_diagnostic;
-
-/**
- * @brief Return the diagnostic streak state for one lookup.
- *
- * @param slot FINDER_DIAGNOSTIC_SLOT_* selector.
- * @return The streak state, or NULL for an invalid selector.
- */
-static struct diagnostic_streak *finder_diagnostic_slot(int slot) {
-    switch (slot) {
-    case FINDER_DIAGNOSTIC_SLOT_FIND:
-        return &find_diagnostic;
-    case FINDER_DIAGNOSTIC_SLOT_VERIFY:
-        return &verify_diagnostic;
-    case FINDER_DIAGNOSTIC_SLOT_INIT_NAME:
-        return &init_name_diagnostic;
-    default:
-        return NULL;
-    }
-}
-
-/**
- * @brief Print one diagnostic per consecutive streak of the same key.
- *
- * @param slot Lookup whose streak is being reported.
- * @param key Streak identity, usually the message itself.
- * @param message Diagnostic to print when the streak is clear.
- *
- * @note Slots are independent so a completed scan from another lookup cannot
- *       clear a streak whose failure is still recurring.
- */
-static void report_finder_diagnostic_key(int slot, const char *key,
-                                         const char *message) {
-    diagnostic_streak_report(finder_diagnostic_slot(slot), key, message);
-}
-
-/**
- * @brief Print one process-finder diagnostic per consecutive streak.
- *
- * @param slot Lookup whose streak is being reported.
- * @param message Diagnostic to print when its streak is clear.
- *
- * @note The streak is keyed by message, so a different failure is reported
- *       even while another kind keeps recurring.
- */
-static void report_finder_diagnostic(int slot, const char *message) {
-    report_finder_diagnostic_key(slot, message, message);
-}
-
-/**
- * @brief End one lookup's diagnostic streak after a completed scan.
- *
- * @param slot Lookup whose condition has cleared.
- */
-static void clear_finder_diagnostic_streak(int slot) {
-    diagnostic_streak_clear(finder_diagnostic_slot(slot));
-}
 
 /**
  * @def PROC_FINDER_INITIAL_CANDIDATES
@@ -208,11 +138,8 @@ int process_name_has_non_init_match(const char *process_name) {
     free(proc);
     /* A failed close is not a completed scan. */
     if (close_process_iterator(&iter) != 0) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_INIT_NAME,
-                                 "Failed to close process iterator");
         return -1;
     }
-    clear_finder_diagnostic_streak(FINDER_DIAGNOSTIC_SLOT_INIT_NAME);
     if (scan_rc == PROCESS_ITER_ERROR) {
         return -1;
     }
@@ -303,7 +230,6 @@ pid_t find_process_by_name(const char *process_name) {
     size_t candidates_cap = 0;
     size_t i;
     int scan_rc = 0;
-    int close_rc;
     struct process_iterator iter;
     struct process_filter filter;
     struct process *proc;
@@ -322,8 +248,6 @@ pid_t find_process_by_name(const char *process_name) {
     }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_FIND,
-                                 "Memory allocation failed for the process");
         return 0;
     }
 
@@ -331,8 +255,6 @@ pid_t find_process_by_name(const char *process_name) {
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_FIND,
-                                 "Failed to initialize process iterator");
         free(proc);
         return 0;
     }
@@ -356,34 +278,16 @@ pid_t find_process_by_name(const char *process_name) {
                 /* Doubling wrapped or the byte count overflows. */
                 if (new_cap < candidates_cap ||
                     new_cap > size_max / sizeof(*candidates)) {
-                    static char too_many_message[FINDER_DIAGNOSTIC_KEY_SIZE];
-                    (void)snprintf(too_many_message, sizeof(too_many_message),
-                                   "Too many processes named '%s'",
-                                   process_cmp_name);
-                    report_finder_diagnostic_key(FINDER_DIAGNOSTIC_SLOT_FIND,
-                                                 "Too many processes named",
-                                                 too_many_message);
                     free(candidates);
                     free(proc);
-                    if (close_process_iterator(&iter) != 0) {
-                        report_finder_diagnostic(
-                            FINDER_DIAGNOSTIC_SLOT_FIND,
-                            "Failed to close process iterator");
-                    }
+                    (void)close_process_iterator(&iter);
                     return 0;
                 }
                 grown = (pid_t *)realloc(candidates, new_cap * sizeof(*grown));
                 if (grown == NULL) {
-                    report_finder_diagnostic(
-                        FINDER_DIAGNOSTIC_SLOT_FIND,
-                        "Memory allocation failed for the candidates");
                     free(candidates);
                     free(proc);
-                    if (close_process_iterator(&iter) != 0) {
-                        report_finder_diagnostic(
-                            FINDER_DIAGNOSTIC_SLOT_FIND,
-                            "Failed to close process iterator");
-                    }
+                    (void)close_process_iterator(&iter);
                     return 0;
                 }
                 candidates = grown;
@@ -393,14 +297,8 @@ pid_t find_process_by_name(const char *process_name) {
         }
     }
     free(proc);
-    /* A failed close is reported but does not discard a completed scan. */
-    close_rc = close_process_iterator(&iter);
-    if (close_rc != 0) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_FIND,
-                                 "Failed to close process iterator");
-    } else {
-        clear_finder_diagnostic_streak(FINDER_DIAGNOSTIC_SLOT_FIND);
-    }
+    /* A failed close does not discard a completed scan. */
+    (void)close_process_iterator(&iter);
     /* Discard a partial scan: candidates holds only a prefix of the table. */
     if (scan_rc == PROCESS_ITER_ERROR) {
         free(candidates);
@@ -494,8 +392,6 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_VERIFY,
-                                 "Memory allocation failed for the process");
         return -1;
     }
     /* A single-PID filter reads just one process entry. */
@@ -503,8 +399,6 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_VERIFY,
-                                 "Failed to initialize process iterator");
         free(proc);
         return -1;
     }
@@ -515,26 +409,15 @@ int process_has_other_name(pid_t pid, const char *process_name) {
     }
     free(proc);
     close_rc = close_process_iterator(&iter);
-    if (close_rc != 0) {
-        report_finder_diagnostic(FINDER_DIAGNOSTIC_SLOT_VERIFY,
-                                 "Failed to close process iterator");
-    }
     if (scan_rc == PROCESS_ITER_ERROR) {
-        report_finder_diagnostic(
-            FINDER_DIAGNOSTIC_SLOT_VERIFY,
-            "Failed to read process name for verification");
         return -1;
     }
     /* No matching entry means the PID vanished: the name is unverified. */
     if (scan_rc != 0) {
-        if (close_rc == 0) {
-            clear_finder_diagnostic_streak(FINDER_DIAGNOSTIC_SLOT_VERIFY);
-        }
         return -1;
     }
     if (close_rc != 0) {
         return other_name ? 1 : -1;
     }
-    clear_finder_diagnostic_streak(FINDER_DIAGNOSTIC_SLOT_VERIFY);
     return other_name;
 }

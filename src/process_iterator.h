@@ -129,17 +129,6 @@ struct process {
     int command_truncated;
 
     /**
-     * @brief Gates for repeated SIGCONT and SIGSTOP failure warnings.
-     */
-    int cont_warned;
-    int stop_warned;
-
-    /**
-     * @brief Gate for the severe "may remain stopped" SIGCONT warning.
-     */
-    int resume_warned;
-
-    /**
      * @brief Non-zero while a SIGSTOP by this group is still outstanding.
      *
      * Meaningful only for proc_table records; snapshots carry 0.
@@ -271,44 +260,6 @@ int init_process_iterator(struct process_iterator *iter,
 int classify_process_read_error(void);
 
 /**
- * @brief Report one iterator initialization diagnostic per streak.
- *
- * @param message Fully formatted diagnostic to print when the streak is
- *        clear.
- *
- * @note Shared by the platform backends so a polling caller cannot flood
- *       stderr with the same initialization failure on every cycle. The
- *       streak is keyed by the full message, so a different failure is still
- *       reported even when messages are long.
- */
-void report_iterator_diagnostic(const char *message);
-
-/**
- * @brief End the iterator diagnostic streak after a completed setup.
- */
-void clear_iterator_diagnostic_streak(void);
-
-/**
- * @brief Report a failed process-table read only when it is a hard error.
- *
- * @param result Outcome from classify_process_read_error().
- * @param context Operation name passed to perror().
- *
- * @note Backends must use the shared classifier so benign process-lifetime
- *       errno values stay silent on every platform. A hard error is reported
- *       once per streak; a later non-hard classification clears the streak.
- */
-void report_process_read_error(int result, const char *context);
-
-/**
- * @brief End the hard-read-error streak after a completed, non-hard read.
- *
- * @note A successful process read or a completed scan proves the previous
- *       failure is over, so a later hard error must be reported again.
- */
-void clear_process_read_error_streak(void);
-
-/**
  * @brief Retrieve the next process matching the filter.
  *
  * @param iter Iterator to advance.
@@ -418,10 +369,8 @@ int start_time_matches(double a, double b);
  * @param pid PID to query.
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
- * @note Used to confirm a PID still names the same process. A hard scan
- *       error is reported once per streak and still yields
- *       UNKNOWN_START_TIME. A failed iterator close is reported but does not
- *       change the reading.
+ * @note Used to confirm a PID still names the same process. A failed scan or
+ *       iterator close yields UNKNOWN_START_TIME without changing state.
  */
 double get_process_start_time(pid_t pid);
 

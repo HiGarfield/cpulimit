@@ -28,7 +28,6 @@
 #include "cli.h"
 #include "script_check.h"
 #include "signal_handler.h"
-#include "util.h"
 
 #include <errno.h>
 #include <limits.h>
@@ -202,8 +201,8 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
     resolved = (char *)malloc(PATH_MAX);
     if (resolved == NULL) {
         ignore_sigpipe_for_diagnostics();
-        report_allocation_failure(
-            "Memory allocation failed for command path resolution");
+        fprintf(stderr,
+                "Memory allocation failed for command path resolution\n");
         close(sync_write_fd);
         _exit(EXIT_FAILURE);
     }

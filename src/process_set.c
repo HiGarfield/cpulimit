@@ -29,7 +29,6 @@
 #include "list.h"
 #include "process_iterator.h"
 #include "process_table.h"
-#include "signal_report.h"
 #include "stopped_pids.h"
 #include "time_util.h"
 #include "util.h"
@@ -112,11 +111,8 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
         return -1;
     }
     if (proc_set->target_replaced) {
-        char message[128];
-        snprintf(message, sizeof(message),
-                 "Target PID %ld was replaced before limiting began",
-                 (long)target_pid);
-        report_iterator_diagnostic(message);
+        fprintf(stderr, "Target PID %ld was replaced before limiting began\n",
+                (long)target_pid);
         close_process_set(proc_set);
         return -1;
     }
@@ -531,48 +527,11 @@ size_t process_set_member_count(const struct process_set *proc_set) {
 }
 
 /**
- * @def SIGNAL_FAILURE_BENIGN
- * @brief classify_signal_failure(): the member kept running.
- */
-#define SIGNAL_FAILURE_BENIGN 0
-
-/**
- * @def SIGNAL_FAILURE_SEVERE
- * @brief classify_signal_failure(): the failure may have stranded a member.
- */
-#define SIGNAL_FAILURE_SEVERE 1
-
-/**
- * @brief Classify an undelivered signal as benign or severe.
- *
- * @param sig Signal whose delivery failed.
- * @param proc Target member.
- * @param gate Out: per-member flag gating this failure kind.
- * @param may_remain_stopped Out: non-zero when a member may be stopped.
- * @return SIGNAL_FAILURE_BENIGN or SIGNAL_FAILURE_SEVERE.
- */
-static int classify_signal_failure(int sig, struct process *proc, int **gate,
-                                   int *may_remain_stopped) {
-    if (sig == SIGCONT && !proc->suspended_by_us) {
-        *gate = &proc->cont_warned;
-        *may_remain_stopped = 0;
-        return SIGNAL_FAILURE_BENIGN;
-    }
-    if (sig == SIGCONT) {
-        *gate = &proc->resume_warned;
-    } else {
-        *gate = &proc->stop_warned;
-    }
-    *may_remain_stopped = proc->suspended_by_us;
-    return SIGNAL_FAILURE_SEVERE;
-}
-
-/**
  * @brief Send a signal to every active member.
  *
  * @param proc_set Set to signal.
  * @param sig Signal number, e.g. SIGSTOP or SIGCONT.
- * @param verbose Non-zero to report a failed delivery, once per episode.
+ * @param verbose Non-zero to report a failed delivery.
  * @return Number of failures that may have left a member stopped; ESRCH and
  *         a benign SIGCONT failure do not count.
  *
@@ -653,40 +612,39 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
 
         if (kill_result != 0) {
             int saved_errno = errno;
-            int *gate;
-            int may_remain_stopped;
             if (saved_errno == ESRCH) {
                 /* Drop the suspension record of a process that is gone. */
                 forget_stopped_pid(proc_set, pid);
                 delete_list_node(proc_set->proc_list, node);
                 delete_from_process_table(proc_set->proc_table, pid);
             } else {
-                /* Keep tracking a member that refused the signal. */
-                /* Report once per episode; a success clears the flag. */
-                int kind;
-                kind = classify_signal_failure(sig, proc, &gate,
-                                               &may_remain_stopped);
-                if (!*gate) {
-                    report_signal_failure(sig, pid, saved_errno, verbose,
-                                          may_remain_stopped);
-                }
-                *gate = 1;
-                /* Only a severe failure counts and can strand a member. */
-                if (kind == SIGNAL_FAILURE_SEVERE) {
-                    int resumed = 0;
+                /* A failed signal is non-fatal; only -v narrates it. */
+                if (verbose) {
                     if (sig == SIGCONT && proc->suspended_by_us) {
-                        /* Re-record the suspension still owed. */
-                        resumed = record_stopped_pid(proc_set, pid,
-                                                     proc->start_time) ==
-                                  RECORD_STOPPED_RESUMED;
-                        if (resumed) {
-                            proc->suspended_by_us = 0;
-                        }
+                        fprintf(
+                            stderr,
+                            "Warning: cannot resume PID %ld with SIGCONT: %s\n         It may remain stopped; run 'kill -CONT %ld' to recover.\n",
+                            (long)pid, strerror(saved_errno), (long)pid);
+                    } else {
+                        fprintf(
+                            stderr,
+                            "Warning: cannot send signal %d to PID %ld: %s\n         (process stays tracked but cannot be limited)\n",
+                            sig, (long)pid, strerror(saved_errno));
                     }
-                    /* An undelivered SIGSTOP cannot strand a running member. */
-                    if (!resumed && may_remain_stopped) {
+                }
+                if (sig == SIGCONT && proc->suspended_by_us) {
+                    int resumed;
+                    /* Re-record the suspension still owed. */
+                    resumed =
+                        record_stopped_pid(proc_set, pid, proc->start_time) ==
+                        RECORD_STOPPED_RESUMED;
+                    if (resumed) {
+                        proc->suspended_by_us = 0;
+                    } else {
                         failed++;
                     }
+                } else if (proc->suspended_by_us) {
+                    failed++;
                 }
             }
         } else if (sig == SIGSTOP) {
@@ -701,13 +659,9 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
             } else {
                 proc->suspended_by_us = 0;
             }
-            /* A successful delivery ends the failure episode. */
-            proc->stop_warned = 0;
         } else if (sig == SIGCONT) {
-            /* Only SIGCONT undoes a suspension and clears the warning flags. */
+            /* Only SIGCONT undoes a suspension. */
             forget_stopped_pid(proc_set, pid);
-            proc->cont_warned = 0;
-            proc->resume_warned = 0;
             proc->suspended_by_us = 0;
         }
         node = next_node;
