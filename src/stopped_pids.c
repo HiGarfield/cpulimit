@@ -110,9 +110,14 @@ int stopped_pids_resume_departed(struct list *stopped_pids,
     for (node = first_list_node(stopped_pids); node != NULL; node = next_node) {
         const struct stopped_pid_record *rec =
             (const struct stopped_pid_record *)node->data;
-        pid_t pid = rec->pid;
+        pid_t pid;
         int keep_record = 0;
         next_node = node->next;
+        if (rec == NULL) {
+            destroy_list_node(stopped_pids, node);
+            continue;
+        }
+        pid = rec->pid;
         /* Never signal PID 1 or a non-positive PID, even on a resume. */
         if (pid <= 1) {
             destroy_list_node(stopped_pids, node);

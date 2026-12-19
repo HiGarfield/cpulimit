@@ -21875,6 +21875,7 @@ static void test_record_stopped_pid_reports_undo_failure(void);
 static void test_record_stopped_pid_undo_failure_is_silent(void);
 static void test_record_stopped_pid_undo_skips_recycled_pid(void);
 static void test_record_stopped_pid_keeps_known_identity(void);
+static void test_stopped_pids_resume_skips_null_record(void);
 
 /**
  * @brief Initial process-set construction must honor the resolved identity
@@ -22221,6 +22222,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_record_stopped_pid_keeps_known_identity);
     RUN_TEST(test_record_stopped_pid_undo_skips_recycled_pid);
     RUN_TEST(test_record_stopped_pid_undo_failure_is_silent);
+    RUN_TEST(test_stopped_pids_resume_skips_null_record);
     RUN_TEST(test_send_signal_clears_state_only_for_sigcont);
     RUN_TEST(test_limit_process_scan_failed_and_stranded);
     RUN_TEST(test_process_set_excludes_self_from_group);
@@ -22586,6 +22588,28 @@ static void test_record_stopped_pid_undo_skips_recycled_pid(void) {
     assert(intact_result == RECORD_STOPPED_RESUMED);
     assert(cont_recycled == cont_before);
     assert(cont_intact == cont_before + 1);
+}
+
+/**
+ * @brief A NULL-data suspension node must be dropped without dereferencing it
+ *
+ * @note Other list and process-table consumers skip NULL data nodes, but the
+ *       departed-resume loop read rec->pid unconditionally and crashed when a
+ *       malformed record list carried a NULL element. The node must be freed
+ *       without signalling anything.
+ */
+static void test_stopped_pids_resume_skips_null_record(void) {
+    struct list stopped;
+    struct list_node *node;
+    int failed;
+
+    init_list(&stopped);
+    node = add_list_elem(&stopped, NULL);
+    assert(node != NULL);
+
+    failed = stopped_pids_resume_departed(&stopped, NULL, 0);
+    assert(failed == 0);
+    assert(is_empty_list(&stopped));
 }
 
 /**
