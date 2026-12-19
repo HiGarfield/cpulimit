@@ -59,7 +59,8 @@ struct process_table {
  * @return 0 on success, -1 on a NULL table, an overflowing bucket array or
  *         an allocation failure; never calls exit().
  *
- * @note The caller owns proc_table and must destroy it after success.
+ * @note The caller owns proc_table and must destroy it after success. An
+ *       overflowing bucket array or failed allocation is reported on stderr.
  */
 int init_process_table(struct process_table *proc_table, size_t hash_size);
 

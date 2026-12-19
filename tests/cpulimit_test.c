@@ -5304,6 +5304,70 @@ static void test_process_table_init_reports_alloc_failure(void) {
 }
 
 /**
+ * @brief Fatal table initialization failures must explain themselves
+ *
+ * @note init_process_table() returns -1 for an overflowing bucket array but
+ *       printed nothing, hiding the reason from callers while sibling
+ *       allocation failures reported their cause. Capture stderr from a
+ *       rejected TABLE_ARRAY_MAX request and require the allocation failure
+ *       diagnostic.
+ */
+static void test_process_table_init_failure_reports_reason(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc;
+    pid_t child, waited;
+    char buf[256];
+    ssize_t n_read;
+    size_t total = 0;
+    const char *hit;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct process_table table;
+        int dup_result, ret;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        ret = init_process_table(&table, (size_t)-1);
+        if (ret == -1) {
+            destroy_process_table(&table);
+        }
+        close(STDERR_FILENO);
+        _exit(ret == -1 ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+    while (total < sizeof(buf) - 1) {
+        n_read = read(err_pipe[0], buf + total, sizeof(buf) - 1 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    buf[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    hit = strstr(buf, "Memory allocation failed for the process table");
+    assert(hit != NULL);
+}
+
+/**
  * @brief add_to_process_table() must keep its 0/-1 contract
  *
  * @note add_list_elem()'s result used to be ignored: if the list node
@@ -23265,6 +23329,7 @@ static void run_process_table_module_tests(void) {
     printf("\n=== PROCESS_TABLE MODULE TESTS ===\n");
     RUN_TEST(test_process_table_init_destroy);
     RUN_TEST(test_process_table_init_reports_alloc_failure);
+    RUN_TEST(test_process_table_init_failure_reports_reason);
     RUN_TEST(test_process_table_add_contract);
     RUN_TEST(test_process_table_add_find);
     RUN_TEST(test_process_table_del);

@@ -28,6 +28,7 @@
 #include "list.h"
 #include "process_iterator.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -54,12 +55,14 @@ int init_process_table(struct process_table *proc_table, size_t hash_size) {
     /* Reject an overflowing bucket array before calloc() sees it. */
     size_max--;
     if (hash_size > size_max / sizeof(struct list *)) {
+        fprintf(stderr, "Memory allocation failed for the process table\n");
         return -1;
     }
     proc_table->hash_size = hash_size;
     proc_table->buckets =
         (struct list **)calloc(proc_table->hash_size, sizeof(struct list *));
     if (proc_table->buckets == NULL) {
+        fprintf(stderr, "Memory allocation failed for the process table\n");
         return -1;
     }
     return 0;
