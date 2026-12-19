@@ -146,7 +146,9 @@ double get_process_start_time(pid_t pid) {
         }
         scan_rc = get_next_process(&iter, proc);
     }
-    (void)close_process_iterator(&iter);
+    if (close_process_iterator(&iter) != 0) {
+        result = UNKNOWN_START_TIME;
+    }
     free(proc);
     return result;
 }

@@ -13927,6 +13927,31 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
 }
 
 /**
+ * @brief A failed iterator close invalidates a process start-time reading
+ */
+static void test_get_process_start_time_close_failure_is_unknown(void) {
+    struct seam_proc *frame;
+    double start;
+
+    frame = (struct seam_proc *)malloc(sizeof(*frame));
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->start_time = 1234.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_close_fails = 1;
+    start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+    seam_close_fails = 0;
+    seam_active = 0;
+
+    assert(start_time_matches(start, UNKNOWN_START_TIME));
+    free(frame);
+}
+
+/**
  * @brief Repeated scan causes are not printed by a silent watch run
  *
  * @note update_process_set() used to print the clock failure on every
@@ -24465,6 +24490,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
     RUN_TEST(test_get_process_start_time_close_error_once_per_streak);
+    RUN_TEST(test_get_process_start_time_close_failure_is_unknown);
     RUN_TEST(test_non_verbose_scan_error_not_spammed);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
