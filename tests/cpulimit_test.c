@@ -22600,7 +22600,7 @@ static void test_record_stopped_pid_undo_skips_recycled_pid(void) {
  */
 static void test_stopped_pids_resume_skips_null_record(void) {
     struct list stopped;
-    struct list_node *node;
+    const struct list_node *node;
     int failed;
 
     init_list(&stopped);
