@@ -5368,6 +5368,29 @@ static void test_process_table_init_failure_reports_reason(void) {
 }
 
 /**
+ * @brief A failed bucket allocation must leave a clean, zeroed table
+ *
+ * @note init_process_table() stored the requested hash size before calloc().
+ *       When calloc() failed the returned structure kept a non-zero hash_size
+ *       with a NULL bucket array, inconsistent with a destroyed or
+ *       overflowing-rejected table. The requested size must only be committed
+ *       after the bucket array exists.
+ */
+static void test_process_table_init_alloc_failure_is_clean(void) {
+    struct process_table table;
+    int ret;
+
+    test_mute_output();
+    ret = init_process_table(&table, (size_t)-1 / sizeof(struct list *));
+    test_unmute_output();
+
+    assert(ret == -1);
+    assert(table.buckets == NULL);
+    assert(table.hash_size == 0);
+    destroy_process_table(&table);
+}
+
+/**
  * @brief add_to_process_table() must keep its 0/-1 contract
  *
  * @note add_list_elem()'s result used to be ignored: if the list node
@@ -23402,6 +23425,7 @@ static void run_process_table_module_tests(void) {
     RUN_TEST(test_process_table_init_destroy);
     RUN_TEST(test_process_table_init_reports_alloc_failure);
     RUN_TEST(test_process_table_init_failure_reports_reason);
+    RUN_TEST(test_process_table_init_alloc_failure_is_clean);
     RUN_TEST(test_process_table_add_contract);
     RUN_TEST(test_process_table_add_find);
     RUN_TEST(test_process_table_del);

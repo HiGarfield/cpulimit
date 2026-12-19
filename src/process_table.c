@@ -40,7 +40,8 @@
  * @return 0 on success, -1 on a NULL table, an overflowing bucket array or
  *         an allocation failure; never calls exit().
  *
- * @note The caller owns proc_table and must destroy it after success.
+ * @note The caller owns proc_table and must destroy it after success. On
+ *       failure the table is left zeroed and safely destroyable.
  */
 int init_process_table(struct process_table *proc_table, size_t hash_size) {
     size_t size_max = 0;
@@ -58,13 +59,13 @@ int init_process_table(struct process_table *proc_table, size_t hash_size) {
         fprintf(stderr, "Memory allocation failed for the process table\n");
         return -1;
     }
-    proc_table->hash_size = hash_size;
     proc_table->buckets =
-        (struct list **)calloc(proc_table->hash_size, sizeof(struct list *));
+        (struct list **)calloc(hash_size, sizeof(struct list *));
     if (proc_table->buckets == NULL) {
         fprintf(stderr, "Memory allocation failed for the process table\n");
         return -1;
     }
+    proc_table->hash_size = hash_size;
     return 0;
 }
 
