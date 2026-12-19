@@ -106,7 +106,8 @@ they occur.
 **`-l LIMIT` is required.** It is a percentage of **one CPU core**: `-l 50`
 is half a core, `-l 100` is one fully used core, and the maximum is
 `number_of_cores * 100` — `-l 250` on a 4-core machine allows about two and a
-half cores.
+half cores. Numeric option values are unsigned decimal text: leading signs
+and leading or trailing whitespace are rejected.
 
 ### Choosing a target
 

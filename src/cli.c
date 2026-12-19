@@ -90,8 +90,10 @@ static int parse_pid_option(const char *pid_str, struct cpulimit_cfg *cfg) {
     char *endptr;
     long pid;
     pid_t pid_result;
-    /* Reject leading whitespace: strtol() would otherwise skip it. */
-    if (pid_str == NULL || isspace((unsigned char)pid_str[0])) {
+    /* Reject leading whitespace and signs: strtol() would skip or accept
+     * them, while only a plain unsigned decimal PID is accepted. */
+    if (pid_str == NULL || pid_str[0] == '+' || pid_str[0] == '-' ||
+        isspace((unsigned char)pid_str[0])) {
         fprintf(stderr, "Error: invalid PID: %s\n\n",
                 pid_str != NULL ? pid_str : "(null)");
         print_usage(stderr, cfg);
@@ -138,8 +140,10 @@ static int parse_limit_option(const char *limit_str, struct cpulimit_cfg *cfg,
     double percent_limit, ratio_limit;
     double max_limit;
     int non_decimal;
-    /* Reject leading whitespace: strtod() would otherwise skip it. */
-    if (limit_str == NULL || isspace((unsigned char)limit_str[0])) {
+    /* Reject leading whitespace and signs: strtod() would skip or accept
+     * them, while only a plain unsigned decimal value is accepted. */
+    if (limit_str == NULL || limit_str[0] == '+' || limit_str[0] == '-' ||
+        isspace((unsigned char)limit_str[0])) {
         fprintf(stderr, "Error: invalid limit value: %s\n\n",
                 limit_str != NULL ? limit_str : "(null)");
         print_usage(stderr, cfg);

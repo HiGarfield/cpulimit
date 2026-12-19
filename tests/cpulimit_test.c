@@ -15228,6 +15228,45 @@ static void test_cli_rejects_leading_whitespace_in_numbers(void) {
 }
 
 /**
+ * @brief Numeric options must reject leading signs
+ *
+ * @note strtol()/strtod() accept a leading '+', so "-p +2" and "-l +50"
+ *       were parsed as valid values even though the numeric syntax is
+ *       unsigned decimal text and signs are rejected elsewhere. Verified
+ *       by mutation: restoring the sign guards makes the parse succeed.
+ */
+static void test_cli_rejects_signed_numeric_options(void) {
+    char arg0[] = "cpulimit";
+    char arg_l[] = "-l";
+    char arg_50[] = "50";
+    char arg_plus50[] = "+50";
+    char arg_p[] = "-p";
+    char arg_2[] = "2";
+    char arg_plus2[] = "+2";
+    char *pid_argv[6];
+    char *limit_argv[6];
+    int parse_ret;
+
+    pid_argv[0] = arg0;
+    pid_argv[1] = arg_l;
+    pid_argv[2] = arg_50;
+    pid_argv[3] = arg_p;
+    pid_argv[4] = arg_plus2;
+    pid_argv[5] = NULL;
+    parse_ret = run_parse_in_child(5, pid_argv);
+    assert(parse_ret == EXIT_FAILURE);
+
+    limit_argv[0] = arg0;
+    limit_argv[1] = arg_l;
+    limit_argv[2] = arg_plus50;
+    limit_argv[3] = arg_p;
+    limit_argv[4] = arg_2;
+    limit_argv[5] = NULL;
+    parse_ret = run_parse_in_child(5, limit_argv);
+    assert(parse_ret == EXIT_FAILURE);
+}
+
+/**
  * @brief CLI must reject an empty command name
  *
  * @note `cpulimit -l 50 ''` entered command mode and then handed the empty
@@ -18894,6 +18933,7 @@ static void run_cli_tests(void) {
     RUN_TEST(test_cli_invalid_pids);
     RUN_TEST(test_cli_rejects_pid_one);
     RUN_TEST(test_cli_rejects_leading_whitespace_in_numbers);
+    RUN_TEST(test_cli_rejects_signed_numeric_options);
     RUN_TEST(test_cli_rejects_empty_command_name);
     RUN_TEST(test_cli_rejects_root_match_name);
     RUN_TEST(test_cli_rejects_unmatchable_names);
