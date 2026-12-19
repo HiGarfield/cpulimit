@@ -24212,6 +24212,127 @@ static void test_exec_child_path_allocation_failure_stops_before_exec(void) {
 }
 
 /**
+ * @brief Descriptor the forked child uses to report its atexit callback
+ */
+static int child_exit_marker_fd = -1;
+
+/**
+ * @brief Record that the child's registered exit callback ran
+ */
+static void child_exit_marker_handler(void) {
+    if (child_exit_marker_fd >= 0) {
+        if (write(child_exit_marker_fd, "X", 1) != 1) {
+            /* The parent reports a missing marker as a test failure. */
+        }
+    }
+}
+
+/**
+ * @brief A failed exec must flush buffered diagnostics and run atexit callbacks
+ *
+ * @note The child leaves through exit() instead of _exit(), so a fully
+ *       buffered stderr message and a callback registered with atexit() are
+ *       both finalized. With _exit() the diagnostic is lost and the callback
+ *       never runs. Verified by mutation: restoring _exit() makes both
+ *       assertions fail.
+ */
+static void test_exec_child_flushes_output_and_runs_atexit(void) {
+    struct cpulimit_cfg cfg;
+    char *args[2];
+    char name[] = "cpulimit_test_missing_command";
+    char *capture;
+    char marker, sync_byte;
+    int err_pipe[2], marker_pipe[2], sync_pipe[2];
+    int assert_rc, status, exited, exit_code;
+    pid_t child, waited;
+    ssize_t got;
+    size_t total = 0;
+    const char *hit;
+
+    args[0] = name;
+    args[1] = NULL;
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.command_mode = 1;
+    cfg.command_args = args;
+    cfg.cpu_limit = 0.5;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(marker_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(sync_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        char stdio_buf[128];
+        close(err_pipe[0]);
+        close(marker_pipe[0]);
+        assert_rc = dup2(err_pipe[1], STDERR_FILENO);
+        if (assert_rc < 0) {
+            _exit(1);
+        }
+        close(err_pipe[1]);
+        if (setvbuf(stderr, stdio_buf, _IOFBF, sizeof(stdio_buf)) != 0) {
+            _exit(2);
+        }
+        child_exit_marker_fd = marker_pipe[1];
+        if (atexit(child_exit_marker_handler) != 0) {
+            _exit(3);
+        }
+        exec_child_process(&cfg, sync_pipe[0], sync_pipe[1]);
+        _exit(4);
+    }
+    close(err_pipe[1]);
+    close(marker_pipe[1]);
+    close(sync_pipe[1]);
+
+    got = read(sync_pipe[0], &sync_byte, 1);
+    if (got < 0 && errno == EINTR) {
+        got = read(sync_pipe[0], &sync_byte, 1);
+    }
+    assert(got == 1 && sync_byte == 'A');
+    close(sync_pipe[0]);
+
+    capture = (char *)malloc(512);
+    assert(capture != NULL);
+    while (total < 511) {
+        got = read(err_pipe[0], capture + total, 511 - total);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            break;
+        }
+        total += (size_t)got;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    assert(total > 0);
+    hit = strstr(capture, "execvp");
+    assert(hit != NULL);
+    free(capture);
+
+    do {
+        got = read(marker_pipe[0], &marker, 1);
+    } while (got < 0 && errno == EINTR);
+    close(marker_pipe[0]);
+    assert(got == 1 && marker == 'X');
+
+    do {
+        waited = waitpid(child, &status, 0);
+    } while (waited < 0 && errno == EINTR);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == 127);
+}
+
+/**
  * @brief Run the LIMITER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -24280,6 +24401,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_skips_resume_when_identity_unknown);
     RUN_TEST(test_exec_child_reports_path_allocation_failure);
     RUN_TEST(test_exec_child_path_allocation_failure_stops_before_exec);
+    RUN_TEST(test_exec_child_flushes_output_and_runs_atexit);
     RUN_TEST(test_child_wait_sigkill_escalation);
     RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
     RUN_TEST(test_child_wait_clock_failure_after_forward);

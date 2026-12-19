@@ -39,7 +39,7 @@ extern "C" {
  * @param sync_read_fd Read end of the exec synchronization pipe.
  * @param sync_write_fd Write end of the exec synchronization pipe.
  *
- * @note Never returns: the child either execs or calls _exit().
+ * @note Never returns: the child either execs or calls exit().
  */
 void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
                         int sync_write_fd);

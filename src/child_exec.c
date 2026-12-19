@@ -156,7 +156,7 @@ static void ignore_sigpipe_for_diagnostics(void) {
  * @param sync_read_fd Read end of the exec synchronization pipe.
  * @param sync_write_fd Write end of the exec synchronization pipe.
  *
- * @note Never returns: the child either execs or calls _exit().
+ * @note Never returns: the child either execs or calls exit().
  */
 
 void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
@@ -195,6 +195,7 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
     /* Detect an inaccessible shebang interpreter before exec. */
     /* Valgrind cannot recover from a failed intercepted execve(). */
     if (cfg->command_args == NULL || cfg->command_args[0] == NULL) {
+        close(sync_write_fd);
         goto error_out;
     }
     check_path = cfg->command_args[0];
@@ -204,14 +205,13 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
         fprintf(stderr,
                 "Memory allocation failed for command path resolution\n");
         close(sync_write_fd);
-        _exit(EXIT_FAILURE);
+        exit(EXIT_FAILURE);
     }
     /* Heap-allocate the PATH buffer: a stack array exceeds 512 bytes. */
     /* Check explicit paths as given, bare names after PATH resolution. */
     if (strchr(check_path, '/') != NULL) {
         script_path = check_path;
-    } else if (resolved != NULL &&
-               resolve_command_path(check_path, resolved, PATH_MAX,
+    } else if (resolve_command_path(check_path, resolved, PATH_MAX,
                                     &skipped_bad)) {
         script_path = resolved;
     } else {
@@ -224,7 +224,8 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
                 "%s: cannot execute: shebang interpreter is inaccessible\n",
                 check_path);
         free(resolved);
-        _exit(EXIT_CMD_NOT_EXECUTABLE);
+        close(sync_write_fd);
+        exit(EXIT_CMD_NOT_EXECUTABLE);
     }
     /* Execute the selected candidate directly: */
     /* execvp() would restart the PATH search under an exec interceptor. */
@@ -244,16 +245,16 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
     if (strchr(cfg->command_args[0], '/') != NULL) {
         /* Other exec errors already prove the path is not executable. */
         if (saved_errno != ENOENT && saved_errno != ENOTDIR) {
-            _exit(EXIT_CMD_NOT_EXECUTABLE);
+            exit(EXIT_CMD_NOT_EXECUTABLE);
         }
         /* ENOENT may instead name a missing shebang interpreter. */
-        _exit(access(cfg->command_args[0], F_OK) == 0 ? EXIT_CMD_NOT_EXECUTABLE
-                                                      : EXIT_CMD_NOT_FOUND);
+        exit(access(cfg->command_args[0], F_OK) == 0 ? EXIT_CMD_NOT_EXECUTABLE
+                                                     : EXIT_CMD_NOT_FOUND);
     }
-    _exit(saved_errno == ENOENT || saved_errno == ENOTDIR
-              ? EXIT_CMD_NOT_FOUND
-              : EXIT_CMD_NOT_EXECUTABLE);
+    exit(saved_errno == ENOENT || saved_errno == ENOTDIR
+             ? EXIT_CMD_NOT_FOUND
+             : EXIT_CMD_NOT_EXECUTABLE);
 
 error_out:
-    _exit(EXIT_FAILURE);
+    exit(EXIT_FAILURE);
 }

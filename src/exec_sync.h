@@ -41,7 +41,8 @@ extern "C" {
  *
  * Reads the readiness byte written after setpgid() and handler reset, then
  * drains the pipe to EOF: FD_CLOEXEC closes the write end on a successful
- * exec, and _exit() closes it on failure. Closes sync_read_fd on return.
+ * exec, and the child's exit closes it on failure. Closes sync_read_fd on
+ * return.
  *
  * @note Bounded polls recheck the quit flag even though the handlers use
  *       SA_RESTART. A child that finishes setup still follows the normal
