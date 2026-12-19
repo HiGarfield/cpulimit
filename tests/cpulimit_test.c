@@ -9437,6 +9437,19 @@ static void test_limiter_run_command_mode_bad_shebang(void) {
 }
 
 /**
+ * @brief A NULL script path must be rejected without opening it
+ *
+ * @note open(NULL) is undefined and Valgrind reports it as an invalid
+ *       syscall parameter. The pre-check must return 0 for a NULL path.
+ */
+static void test_script_check_null_path(void) {
+    int ret;
+
+    ret = is_script_inaccessible_interpreter(NULL);
+    assert(ret == 0);
+}
+
+/**
  * @brief a shebang interpreter path too long to read must not be judged
  *
  * @note The pre-check takes one buffer's worth of the script and reads the
@@ -24915,6 +24928,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_command_mode_with_inherited_sigchld_ignored);
     RUN_TEST(test_limiter_run_command_mode_nonexistent);
     RUN_TEST(test_limiter_run_command_mode_bad_shebang);
+    RUN_TEST(test_script_check_null_path);
     RUN_TEST(test_script_check_defers_on_truncated_shebang);
     RUN_TEST(test_script_check_requires_executable_interpreter);
     RUN_TEST(test_script_check_rejects_directory_interpreter);

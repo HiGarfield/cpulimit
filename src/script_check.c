@@ -43,7 +43,8 @@
  *
  * @param path Path to the file to inspect.
  * @return 1 when the file starts with "#!" and its interpreter is not
- *         executable; 0 otherwise, including when no conclusion is possible.
+ *         executable; 0 otherwise, including NULL paths and when no
+ *         conclusion is possible.
  *
  * Opens with O_NONBLOCK so a FIFO or device cannot block the child before
  * exec, and judges the interpreter only after a complete path has been read.
@@ -58,6 +59,9 @@ int is_script_inaccessible_interpreter(const char *path) {
     char *end;
     struct stat interpreter_stat;
 
+    if (path == NULL) {
+        return 0;
+    }
     fd = open(path, O_RDONLY | O_NONBLOCK);
     if (fd < 0) {
         return 0;
