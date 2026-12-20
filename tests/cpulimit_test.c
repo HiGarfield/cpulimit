@@ -8392,6 +8392,29 @@ static void test_limit_process_race_quit_during_sleep(void) {
  ***************************************************************************/
 
 /**
+ * @brief A NULL configuration must be rejected by command mode
+ */
+static void test_limiter_command_mode_rejects_null_cfg(void) {
+    pid_t pid, waited;
+    int status, exited, exit_code;
+
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        int ret = run_command_mode(NULL);
+        _exit(ret == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief Test run_command_mode with a command that exits immediately
  *
  * @note Forks a child to call run_command_mode and checks the exit code
@@ -24954,6 +24977,7 @@ static void test_child_wait_kills_unresumable_stopped_child(void) {
  */
 static void run_limiter_module_tests(void) {
     printf("\n=== LIMITER MODULE TESTS ===\n");
+    RUN_TEST(test_limiter_command_mode_rejects_null_cfg);
     RUN_TEST(test_limiter_run_command_mode);
     RUN_TEST(test_limiter_run_pid_or_exe_mode);
     RUN_TEST(test_limiter_unverified_name_is_not_limited);

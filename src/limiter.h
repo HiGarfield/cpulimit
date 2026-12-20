@@ -40,6 +40,8 @@ extern "C" {
  *
  * Forks the child into its own process group, applies the limit and waits
  * for completion, escalating to SIGKILL after a termination timeout.
+ *
+ * @note A NULL cfg returns EXIT_FAILURE immediately.
  */
 int run_command_mode(const struct cpulimit_cfg *cfg);
 

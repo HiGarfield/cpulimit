@@ -64,6 +64,10 @@ int run_command_mode(const struct cpulimit_cfg *cfg) {
     int forwarded_quit_signal;
     int limit_status = LIMIT_PROCESS_OK;
 
+    if (cfg == NULL) {
+        return EXIT_FAILURE;
+    }
+
     /* The parent's read waits for FD_CLOEXEC to close the write end. */
     if (pipe(sync_pipe) < 0) {
         perror("pipe");
