@@ -509,13 +509,15 @@ Additional requirements MUST be enforced:
   and FreeBSD 14.5/15.1 (x86_64 and aarch64). It builds gcc and clang
   Release configurations on every job, builds release artifacts (musl i486
   static on Ubuntu, universal macOS binaries, and FreeBSD clang binaries),
-  and runs the whole `cpulimit_test` suite once as root from a randomly named
-  copy under `tests/`. For non-pull-request events it also publishes and
+  and runs the whole `cpulimit_test` suite for each of the gcc and clang
+  Release builds as root from a randomly named copy under `tests/`. For
+  non-pull-request events it also publishes and
   prunes releases and syncs `develop`. It runs no `ctest`, `check`,
   `valgrind`, `make test`, or formatting verification.
 - The checks in "Test and Analysis Requirements" MUST therefore be run
   locally and MUST pass before a change is proposed; a green CI job means only
-  that the configured Release builds and that one suite run passed. It is not
+  that the configured Release builds and their per-compiler suite runs
+  passed. It is not
   evidence that `check`, `valgrind`, formatting verification, or `make test`
   passed.
 - Pull requests MUST NOT be merged until CI is green and the local checks have
