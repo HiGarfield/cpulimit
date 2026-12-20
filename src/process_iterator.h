@@ -323,7 +323,8 @@ typedef pid_t (*process_get_parent_fn)(void *context, pid_t pid);
  * @param parent_pid PID of the potential ancestor.
  * @return 1 when parent_pid is in the ancestry chain, 0 otherwise.
  *
- * @note Shared by every backend; see is_child_of().
+ * @note Shared by every backend; see is_child_of(). A NULL get_parent
+ *       returns 0 without walking.
  */
 int is_child_of_via(process_get_parent_fn get_parent, void *context,
                     pid_t child_pid, pid_t parent_pid);

@@ -168,7 +168,8 @@ int is_child_of_via(process_get_parent_fn get_parent,
                     /* cppcheck-suppress funcArgNamesDifferentUnnamed */
                     void *context, pid_t child_pid, pid_t parent_pid) {
     unsigned depth = 0;
-    if (child_pid <= 1 || parent_pid <= 0 || child_pid == parent_pid) {
+    if (get_parent == NULL || child_pid <= 1 || parent_pid <= 0 ||
+        child_pid == parent_pid) {
         return 0;
     }
     while (child_pid > 1 && child_pid != parent_pid) {

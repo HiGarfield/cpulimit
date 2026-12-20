@@ -23390,6 +23390,16 @@ static void test_is_child_of_via_retries_zero(void) {
 }
 
 /**
+ * @brief A NULL parent lookup callback must not be invoked
+ */
+static void test_is_child_of_via_null_lookup(void) {
+    int child_of;
+
+    child_of = is_child_of_via(NULL, NULL, (pid_t)100, (pid_t)200);
+    assert(child_of == 0);
+}
+
+/**
  * @brief Run the PROCESS_ITERATOR MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -23419,6 +23429,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_close_null);
     RUN_TEST(test_process_iterator_getppid_of_edges);
     RUN_TEST(test_is_child_of_via_retries_zero);
+    RUN_TEST(test_is_child_of_via_null_lookup);
     RUN_TEST(test_process_iterator_init_all_with_children);
     RUN_TEST(test_process_iterator_exhaust_single);
     RUN_TEST(test_process_iterator_with_children);
