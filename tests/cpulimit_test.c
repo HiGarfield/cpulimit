@@ -3538,9 +3538,10 @@ static void test_process_iterator_hard_read_error(void) {
         struct process_iterator iter;
         struct process_filter filter;
         struct process *proc;
-        int fd, i, ret;
+        int dup_result, fd, i, ret;
         close(err_pipe[0]);
-        if (dup2(err_pipe[1], STDERR_FILENO) < 0) {
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
             _exit(7);
         }
         close(err_pipe[1]);
