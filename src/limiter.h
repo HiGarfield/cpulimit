@@ -57,7 +57,8 @@ int run_command_mode(const struct cpulimit_cfg *cfg);
  * never a target.
  *
  * @note A PID target always runs in lazy mode, even without -z. A NULL cfg
- *       returns EXIT_FAILURE immediately.
+ *       or a configuration naming no target returns EXIT_FAILURE
+ *       immediately.
  */
 int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg);
 

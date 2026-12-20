@@ -301,6 +301,12 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     if (cfg == NULL) {
         return EXIT_FAILURE;
     }
+    if (cfg->target_pid < 0 ||
+        (cfg->target_pid == 0 &&
+         (cfg->exe_name == NULL || cfg->exe_name[0] == '\0'))) {
+        fprintf(stderr, "Error: no target process specified\n");
+        return EXIT_FAILURE;
+    }
     pid_mode = cfg->target_pid > 0;
     lazy_mode = cfg->lazy_mode || pid_mode;
 

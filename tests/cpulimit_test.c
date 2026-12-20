@@ -25278,6 +25278,53 @@ static void test_exec_sync_rejects_invalid_child_pid(void) {
 }
 
 /**
+ * @brief A configuration naming no target must fail before any lookup
+ *
+ * @note A zeroed configuration left pid_mode false and passed an empty or
+ *       NULL executable name into the name resolver. Non-verbose mode then
+ *       looped forever every two seconds, while verbose mode formatted a
+ *       NULL name. Invalid, negative and empty target specifications must
+ *       return failure immediately.
+ */
+static void test_limiter_pid_or_exe_mode_rejects_missing_target(void) {
+    pid_t pid, waited;
+    int status;
+
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        struct cpulimit_cfg cfg;
+        int mode_result;
+
+        close(STDOUT_FILENO);
+        close(STDERR_FILENO);
+        alarm(1);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.cpu_limit = 0.5;
+        mode_result = run_pid_or_exe_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(1);
+        }
+        cfg.target_pid = -1;
+        mode_result = run_pid_or_exe_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(2);
+        }
+        cfg.target_pid = 0;
+        cfg.exe_name = "";
+        mode_result = run_pid_or_exe_mode(&cfg);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == EXIT_SUCCESS);
+}
+
+/**
  * @brief wait_for_child_exec() must reject a negative descriptor promptly
  *
  * @note poll() treats a negative descriptor as ignored and returns zero
@@ -25323,6 +25370,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_direct_kills_ignore_pid_one);
     RUN_TEST(test_exec_sync_rejects_invalid_child_pid);
     RUN_TEST(test_exec_sync_rejects_invalid_read_fd);
+    RUN_TEST(test_limiter_pid_or_exe_mode_rejects_missing_target);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }
