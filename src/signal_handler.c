@@ -178,8 +178,11 @@ void configure_signal_handler(void) {
     }
     chld_action = chld_current;
     chld_action.sa_handler = SIG_DFL;
-    chld_action.sa_flags =
-        (int)((unsigned int)chld_action.sa_flags & ~(unsigned int)SA_NOCLDWAIT);
+    /* Toggle off the set bit instead of masking with a signed complement,
+       whose conversion to sa_flags' type can change the sign. */
+    if ((chld_action.sa_flags & SA_NOCLDWAIT) != 0) {
+        chld_action.sa_flags ^= SA_NOCLDWAIT;
+    }
     if (sigaction(SIGCHLD, &chld_action, NULL) != 0) {
         perror("Failed to reset SIGCHLD");
         goto error;
