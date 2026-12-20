@@ -70,8 +70,8 @@ extern "C" {
  * @brief The named PID was never limitable, so nothing was suspended.
  *
  * @note A zombie, a departed process, a PID reused before the initial scan,
- *       PID 1 or cpulimit itself leave the group empty. This is not a
- *       completed limit.
+ *       a non-positive PID, PID 1 or cpulimit itself leave the group empty.
+ *       This is not a completed limit.
  */
 #define LIMIT_PROCESS_NO_TARGET 4
 

@@ -22328,6 +22328,39 @@ static void test_process_set_skips_invalid_pids(void) {
     free(empty_set.stopped_pids);
 }
 
+/**
+ * @brief Invalid and init PIDs must be rejected before scanning or signalling
+ *
+ * @note PID 0 makes the process filter match every process and PID 1 with
+ *       children selected every descendant of init. Both would build a group
+ *       of unrelated processes, so limit_process() must report NO_TARGET
+ *       without consuming a snapshot or sending a signal.
+ */
+static void test_limit_process_rejects_invalid_target_pid(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    const pid_t bad_pids[3] = {0, 1, -7};
+    int idx;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = 10.0;
+
+    for (idx = 0; idx < 3; idx++) {
+        seam_reset();
+        seam_push_frame(frame, 1);
+        seam_push_frame(NULL, 0);
+        seam_active = 1;
+        assert(limit_process(bad_pids[idx], 0.5, 1, 0, UNKNOWN_START_TIME) ==
+               LIMIT_PROCESS_NO_TARGET);
+        assert(seam_frames_served == 0);
+        seam_active = 0;
+    }
+    seam_reset();
+    free(frame);
+}
+
 static void run_process_set_module_tests(void) {
     printf("\n=== PROCESS_SET MODULE TESTS ===\n");
     RUN_TEST(test_process_set_cpu_usage);
@@ -22339,6 +22372,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_init_process_set_checks_resolved_identity);
     RUN_TEST(test_update_process_set_adopts_first_seen_target);
     RUN_TEST(test_limit_process_rejected_replacement_is_no_target);
+    RUN_TEST(test_limit_process_rejects_invalid_target_pid);
     RUN_TEST(test_process_set_cpu_usage_empty_list);
     RUN_TEST(test_process_set_cpu_usage_null);
     RUN_TEST(test_process_set_close_null);

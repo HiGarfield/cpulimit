@@ -169,6 +169,11 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     double work_ratio;
     int is_stopped = 0;
 
+    /* Invalid and init PIDs are never valid targets. */
+    if (pid <= 1) {
+        return LIMIT_PROCESS_NO_TARGET;
+    }
+
     cpu_limit = CLAMP(cpu_limit, WORK_RATIO_EPSILON, ncpu);
     work_ratio = cpu_limit / ncpu;
 
