@@ -48,22 +48,21 @@
  * @brief Recover the command child after a clock failure.
  *
  * @param child_pid PID of the command child.
- * @param cfg Configuration, used for verbose output.
+ * @param verbose Non-zero for verbose status output.
  *
  * @note The caller can no longer drive the grace timer that the failed clock
  *       was supposed to provide, so resume, escalate and reap the direct
  *       child here. SIGKILL bounds the wait even when the child ignores
  *       softer signals.
  */
-static void recover_child_on_clock_error(pid_t child_pid,
-                                         const struct cpulimit_cfg *cfg) {
+static void recover_child_on_clock_error(pid_t child_pid, int verbose) {
     pid_t waited;
     /* Never signal or reap PID 1 or an invalid PID. */
     if (child_pid <= 1) {
         return;
     }
     kill(child_pid, SIGCONT);
-    signal_command(child_pid, SIGKILL, cfg->verbose);
+    signal_command(child_pid, SIGKILL, verbose);
     do {
         waited = waitpid(child_pid, NULL, 0);
     } while (waited < 0 && errno == EINTR);
@@ -98,6 +97,7 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
     int child_exit_status = EXIT_FAILURE;
     int child_reaped = 0;
     int kill_sent = 0;
+    int verbose = (cfg != NULL) ? cfg->verbose : 0;
     struct timespec start_time;
 
     /* Never wait on PID 1 or an invalid PID. */
@@ -106,7 +106,7 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
     }
     if (get_current_time(&start_time) != 0) {
         perror("get_current_time");
-        recover_child_on_clock_error(child_pid, cfg);
+        recover_child_on_clock_error(child_pid, verbose);
         return EXIT_FAILURE;
     }
 
@@ -118,8 +118,8 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
         if (wpid == child_pid) {
             if (WIFSTOPPED(status)) {
                 /* Never leave a stopped child behind: resume or kill it. */
-                if (signal_command(child_pid, SIGCONT, cfg->verbose) != 0) {
-                    if (signal_command(child_pid, SIGKILL, cfg->verbose) == 0) {
+                if (signal_command(child_pid, SIGCONT, verbose) != 0) {
+                    if (signal_command(child_pid, SIGKILL, verbose) == 0) {
                         kill_sent = 1;
                     }
                 }
@@ -129,19 +129,19 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
 
             if (WIFEXITED(status)) {
                 child_exit_status = WEXITSTATUS(status);
-                if (cfg->verbose) {
+                if (verbose) {
                     printf("Process %ld exited with status %d\n",
                            (long)child_pid, child_exit_status);
                 }
             } else if (WIFSIGNALED(status)) {
                 int signal_number = WTERMSIG(status);
                 child_exit_status = 128 + signal_number;
-                if (cfg->verbose) {
+                if (verbose) {
                     printf("Process %ld terminated by signal %d\n",
                            (long)child_pid, signal_number);
                 }
             } else {
-                if (cfg->verbose) {
+                if (verbose) {
                     printf("Process %ld terminated abnormally\n",
                            (long)child_pid);
                 }
@@ -154,18 +154,18 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
             struct timespec current_time;
             if (get_current_time(&current_time) != 0) {
                 perror("get_current_time");
-                recover_child_on_clock_error(child_pid, cfg);
+                recover_child_on_clock_error(child_pid, verbose);
                 return EXIT_FAILURE;
             }
 
             /* Forward a late quit signal once, after SIGCONT. */
             if (is_quit_flag_set() && !signal_forwarded) {
-                signal_command(child_pid, SIGCONT, cfg->verbose);
-                forward_quit_signal(child_pid, cfg->verbose);
+                signal_command(child_pid, SIGCONT, verbose);
+                forward_quit_signal(child_pid, verbose);
                 signal_forwarded = 1;
                 if (get_current_time(&start_time) != 0) {
                     perror("get_current_time");
-                    recover_child_on_clock_error(child_pid, cfg);
+                    recover_child_on_clock_error(child_pid, verbose);
                     return EXIT_FAILURE;
                 }
             } else if (signal_forwarded) {
@@ -178,11 +178,11 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                 } else if (elapsed_ms > (double)CHILD_KILL_TIMEOUT_MS &&
                            !kill_sent) {
                     /* Escalate only once to avoid repeated group signals. */
-                    if (cfg->verbose) {
+                    if (verbose) {
                         printf("Process %ld timed out, sending SIGKILL\n",
                                (long)child_pid);
                     }
-                    signal_command(child_pid, SIGKILL, cfg->verbose);
+                    signal_command(child_pid, SIGKILL, verbose);
                     kill_sent = 1;
                 }
             }

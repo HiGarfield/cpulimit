@@ -38,7 +38,7 @@ extern "C" {
  * @brief Wait for the child to exit and collect its exit status.
  *
  * @param child_pid PID of the child to wait for.
- * @param cfg Configuration, used for verbose output.
+ * @param cfg Configuration, used for verbose output, or NULL for silence.
  * @param signal_forwarded Non-zero if the caller already forwarded the quit
  *        signal to the child's process group.
  * @return The child's exit status if reaped, EXIT_FAILURE otherwise.

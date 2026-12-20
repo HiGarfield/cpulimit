@@ -25135,6 +25135,27 @@ static void test_direct_kills_ignore_pid_one(void) {
 }
 
 /**
+ * @brief A NULL configuration must still reap and report the child status
+ */
+static void test_child_wait_null_cfg_reaps_child(void) {
+    pid_t child, waited;
+    int status, result;
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        _exit(7);
+    }
+    result = collect_child_exit_status(child, NULL, 0);
+    assert(result == 7);
+    waited = waitpid(child, &status, WNOHANG);
+    assert(waited == -1);
+    assert(errno == ECHILD);
+}
+
+/**
  * @brief collect_child_exit_status() must not wait on PID 1 or invalid PIDs
  *
  * @note The clock-failure cleanup and exec-sync paths skip invalid child PIDs
@@ -25181,6 +25202,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_resume_gate_silent_without_verbose);
     RUN_TEST(test_direct_kills_ignore_pid_one);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
+    RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }
 
 /**
