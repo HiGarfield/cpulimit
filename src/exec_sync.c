@@ -138,6 +138,10 @@ int wait_for_child_exec(pid_t child_pid, int sync_read_fd) {
         }
         return -1;
     }
+    /* poll() ignores a negative descriptor and would wait forever. */
+    if (sync_read_fd < 0) {
+        return -1;
+    }
     /* Wait for the readiness byte written after setpgid() and handler reset. */
     for (;;) {
         poll_result = wait_for_sync_data(sync_read_fd);

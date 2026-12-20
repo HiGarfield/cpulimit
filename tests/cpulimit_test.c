@@ -25277,6 +25277,35 @@ static void test_exec_sync_rejects_invalid_child_pid(void) {
     assert(rc == -1);
 }
 
+/**
+ * @brief wait_for_child_exec() must reject a negative descriptor promptly
+ *
+ * @note poll() treats a negative descriptor as ignored and returns zero
+ *       after every timeout, so wait_for_child_exec() with a negative read
+ *       descriptor polled forever. The alarm turns the old hang into a test
+ *       failure instead of stalling the suite; the fixed call returns at once
+ *       without signalling the child PID.
+ */
+static void test_exec_sync_rejects_invalid_read_fd(void) {
+    pid_t pid, waited;
+    int status;
+
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        int rc;
+        alarm(1);
+        rc = wait_for_child_exec(getpid(), -1);
+        _exit(rc == -1 ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == EXIT_SUCCESS);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -25293,6 +25322,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_resume_gate_silent_without_verbose);
     RUN_TEST(test_direct_kills_ignore_pid_one);
     RUN_TEST(test_exec_sync_rejects_invalid_child_pid);
+    RUN_TEST(test_exec_sync_rejects_invalid_read_fd);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }

@@ -48,7 +48,8 @@ extern "C" {
  *       SA_RESTART. A child that finishes setup still follows the normal
  *       signal-forwarding path; a stalled one is killed and reaped after
  *       a short grace period. An invalid PID (<= 1) is rejected immediately
- *       after closing sync_read_fd when it is non-negative.
+ *       after closing sync_read_fd when it is non-negative. A negative
+ *       sync_read_fd is rejected without touching the child.
  */
 int wait_for_child_exec(pid_t child_pid, int sync_read_fd);
 
