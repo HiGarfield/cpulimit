@@ -12674,6 +12674,38 @@ static void test_process_finder_find_by_name_reports_permission_denied(void) {
 }
 
 /**
+ * @brief Empty-basename match names must be rejected consistently
+ *
+ * @note CLI parsing rejects "/" and "dir/" names, but the shared matching
+ *       helper only checked the comparison string; an absolute root path
+ *       slipped through as a non-empty comparison and could match argv[0]="/".
+ */
+static void test_process_name_matches_cmd_rejects_empty_basename(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    pid_t found;
+    int same, valid;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    strcpy(frame->command, "/");
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    found = find_process_by_name("/");
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    same = process_name_matches_cmd("/", "/", 0);
+    valid = process_name_matches_cmd("/bin/busy", "/bin/busy", 0);
+    assert(found == 0);
+    assert(same == 0);
+    assert(valid == 1);
+}
+
+/**
  * @brief A truncated argv[0] must never be matched by name
  */
 static void test_find_by_name_skips_truncated_command(void) {
@@ -24233,6 +24265,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_pid);
     RUN_TEST(test_process_finder_find_by_pid_reports_eacces);
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
+    RUN_TEST(test_process_name_matches_cmd_rejects_empty_basename);
     RUN_TEST(test_find_by_name_skips_truncated_command);
     RUN_TEST(test_process_name_scan_skips_invalid_pids);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);

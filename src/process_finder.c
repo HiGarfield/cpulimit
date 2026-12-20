@@ -87,12 +87,12 @@ int process_name_matches_cmd(const char *process_name, const char *command,
     if (command_truncated) {
         return 0;
     }
-    full_path_cmp = process_name[0] == '/';
-    cmp_name = full_path_cmp ? process_name : get_file_basename(process_name);
-    /* An empty comparison name would match every argv[0] ending in '/'. */
-    if (cmp_name[0] == '\0') {
+    /* An empty basename can never name an executable, absolute or not. */
+    if (get_file_basename(process_name)[0] == '\0') {
         return 0;
     }
+    full_path_cmp = process_name[0] == '/';
+    cmp_name = full_path_cmp ? process_name : get_file_basename(process_name);
     cmd_cmp_name = full_path_cmp ? command : get_file_basename(command);
     return strcmp(cmd_cmp_name, cmp_name) == 0;
 }

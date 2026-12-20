@@ -66,9 +66,10 @@ pid_t find_process_by_name(const char *process_name);
  * @return 1 when the two name the same executable, 0 otherwise.
  *
  * An absolute argument is compared in full; any other name by basename.
- * A truncated command never matches: its tail, and therefore its basename,
- * is no longer available. Shared by the finder, the PID-reuse check and
- * cli.c's init-name check so all three agree on what counts as a match.
+ * A name whose basename is empty never matches. A truncated command never
+ * matches: its tail, and therefore its basename, is no longer available.
+ * Shared by the finder, the PID-reuse check and cli.c's init-name check so
+ * all three agree on what counts as a match.
  */
 int process_name_matches_cmd(const char *process_name, const char *command,
                              int command_truncated);
