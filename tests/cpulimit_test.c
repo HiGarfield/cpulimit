@@ -25278,6 +25278,38 @@ static void test_exec_sync_rejects_invalid_child_pid(void) {
 }
 
 /**
+ * @brief Name verification must reject PID 1 and invalid PIDs
+ *
+ * @note A scripted PID 1 frame carrying the expected name was accepted as
+ *       verified, even though PID 1 is never a limiter target and Linux
+ *       already reports it as unknown. It must answer unknown with the start
+ *       time cleared.
+ */
+static void test_process_has_other_name_rejects_pid_one(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    double start_time = 9999.0;
+    int result;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)1;
+    frame->ppid = 1;
+    frame->start_time = 12.0;
+    strcpy(frame->command, "busy");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    result = process_has_other_name((pid_t)1, "busy", &start_time);
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(result == -1);
+    assert(start_time_matches(start_time, UNKNOWN_START_TIME));
+}
+
+/**
  * @brief A configuration naming no target must fail before any lookup
  *
  * @note A zeroed configuration left pid_mode false and passed an empty or
@@ -25371,6 +25403,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_exec_sync_rejects_invalid_child_pid);
     RUN_TEST(test_exec_sync_rejects_invalid_read_fd);
     RUN_TEST(test_limiter_pid_or_exe_mode_rejects_missing_target);
+    RUN_TEST(test_process_has_other_name_rejects_pid_one);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }

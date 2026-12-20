@@ -386,7 +386,7 @@ int process_has_other_name(pid_t pid, const char *process_name,
     if (start_time != NULL) {
         *start_time = UNKNOWN_START_TIME;
     }
-    if (pid <= 0 || process_name == NULL || process_name[0] == '\0') {
+    if (pid <= 1 || process_name == NULL || process_name[0] == '\0') {
         return -1;
     }
     full_path_cmp = process_name[0] == '/';

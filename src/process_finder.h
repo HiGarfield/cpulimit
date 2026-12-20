@@ -97,7 +97,8 @@ int process_name_has_non_init_match(const char *process_name);
  *         scan confirms the expected one, -1 when the answer is unknown.
  *
  * @note Callers must not limit a PID when the answer is -1: it may already
- *       belong to a different process.
+ *       belong to a different process. PID 1 and invalid non-positive PIDs
+ *       always answer -1.
  */
 int process_has_other_name(pid_t pid, const char *process_name,
                            double *start_time);
