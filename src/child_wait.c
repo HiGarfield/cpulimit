@@ -121,6 +121,12 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                 if (signal_command(child_pid, SIGCONT, verbose) != 0) {
                     if (signal_command(child_pid, SIGKILL, verbose) == 0) {
                         kill_sent = 1;
+                    } else {
+                        fprintf(stderr,
+                                "Error: cannot resume or kill stopped child "
+                                "PID %ld\n",
+                                (long)child_pid);
+                        return EXIT_FAILURE;
                     }
                 }
                 continue;

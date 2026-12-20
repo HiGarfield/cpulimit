@@ -25278,6 +25278,78 @@ static void test_exec_sync_rejects_invalid_child_pid(void) {
 }
 
 /**
+ * @brief An unstoppable stopped child must fail instead of polling forever
+ *
+ * @note When both SIGCONT and SIGKILL delivery fail for a stopped child the
+ *       wait loop previously kept polling without making progress. The call
+ *       must return EXIT_FAILURE so the caller can report the failure; the
+ *       alarm turns the old infinite loop into a test failure.
+ */
+static void test_child_wait_fails_when_stopped_child_unsignallable(void) {
+    int report_pipe[2], status;
+    pid_t wrapper, target = 0, waited;
+    ssize_t got;
+
+    assert(pipe(report_pipe) == 0);
+    fflush(stdout);
+    fflush(stderr);
+    wrapper = fork();
+    assert(wrapper >= 0);
+    if (wrapper == 0) {
+        pid_t target_child;
+        struct cpulimit_cfg cfg;
+        int result, target_status;
+        pid_t reaped;
+
+        close(report_pipe[0]);
+        close(STDERR_FILENO);
+        alarm(2);
+        target_child = fork();
+        assert(target_child >= 0);
+        if (target_child == 0) {
+            kill(getpid(), SIGSTOP);
+            _exit(7);
+        }
+        if (write(report_pipe[1], &target_child, sizeof(target_child)) !=
+            (ssize_t)sizeof(target_child)) {
+            kill(target_child, SIGKILL);
+            _exit(2);
+        }
+        close(report_pipe[1]);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.cpu_limit = 0.5;
+        seam_reset();
+        seam_fail_call = 1;
+        seam_fail_span = 100;
+        seam_fail_errno = EPERM;
+        result = collect_child_exit_status(target_child, &cfg, 0);
+        seam_reset();
+        kill(target_child, SIGCONT);
+        kill(target_child, SIGKILL);
+        do {
+            reaped = waitpid(target_child, &target_status, 0);
+        } while (reaped < 0 && errno == EINTR);
+        if (result != EXIT_FAILURE || reaped != target_child) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    close(report_pipe[1]);
+    got = read(report_pipe[0], &target, sizeof(target));
+    close(report_pipe[0]);
+    assert(got == (ssize_t)sizeof(target));
+    waited = waitpid(wrapper, &status, 0);
+    assert(waited == wrapper);
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        kill(target, SIGCONT);
+        kill(target, SIGKILL);
+    }
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == 0);
+}
+
+/**
  * @brief Start-time lookup must reject PID 1 and invalid PIDs
  *
  * @note A scripted PID 1 frame returned its start time even though PID 1 is
@@ -25434,6 +25506,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_limiter_pid_or_exe_mode_rejects_missing_target);
     RUN_TEST(test_process_has_other_name_rejects_pid_one);
     RUN_TEST(test_get_process_start_time_rejects_pid_one);
+    RUN_TEST(test_child_wait_fails_when_stopped_child_unsignallable);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }

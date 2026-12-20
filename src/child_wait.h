@@ -45,9 +45,10 @@ extern "C" {
  *
  * Polls with WNOHANG and WUNTRACED and maps death by signal to 128 + signal.
  * A stopped child is resumed; if that fails it is killed so it is not left
- * stopped. After a quit signal is forwarded, SIGKILL escalation is requested
- * once, after CHILD_KILL_TIMEOUT_MS. A clock failure resumes, escalates to
- * SIGKILL and reaps the direct child before returning EXIT_FAILURE.
+ * stopped, and an undeliverable kill returns EXIT_FAILURE immediately.
+ * After a quit signal is forwarded, SIGKILL escalation is requested once,
+ * after CHILD_KILL_TIMEOUT_MS. A clock failure resumes, escalates to SIGKILL
+ * and reaps the direct child before returning EXIT_FAILURE.
  */
 int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                               int signal_forwarded);
