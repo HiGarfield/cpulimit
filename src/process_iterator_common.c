@@ -125,7 +125,7 @@ double get_process_start_time(pid_t pid) {
     double result = UNKNOWN_START_TIME;
     int scan_rc;
 
-    if (pid <= 0) {
+    if (pid <= 1) {
         return UNKNOWN_START_TIME;
     }
     proc = (struct process *)malloc(sizeof(*proc));

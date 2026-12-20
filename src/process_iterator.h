@@ -372,6 +372,8 @@ int start_time_matches(double a, double b);
  *
  * @note Used to confirm a PID still names the same process. A failed scan or
  *       iterator close yields UNKNOWN_START_TIME without changing state.
+ *       PID 1 and invalid non-positive PIDs always yield
+ *       UNKNOWN_START_TIME.
  */
 double get_process_start_time(pid_t pid);
 
