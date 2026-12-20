@@ -25219,6 +25219,29 @@ static void test_child_wait_skips_invalid_child_pid(void) {
     seam_reset();
 }
 
+/**
+ * @brief wait_for_child_exec() must reject an invalid child PID even with data
+ *
+ * @note The sync reader only checked the PID while cleaning up errors; with a
+ *       valid readiness byte in the pipe, wait_for_child_exec(1, fd) returned
+ *       success for an invalid PID.
+ */
+static void test_exec_sync_rejects_invalid_child_pid(void) {
+    int fds[2];
+    int ret;
+    ssize_t written;
+    int rc;
+
+    ret = pipe(fds);
+    assert(ret == 0);
+    written = write(fds[1], "A", 1);
+    assert(written == 1);
+    ret = close(fds[1]);
+    assert(ret == 0);
+    rc = wait_for_child_exec((pid_t)1, fds[0]);
+    assert(rc == -1);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -25234,6 +25257,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_resume_warning_gate_counts_severity_levels);
     RUN_TEST(test_resume_gate_silent_without_verbose);
     RUN_TEST(test_direct_kills_ignore_pid_one);
+    RUN_TEST(test_exec_sync_rejects_invalid_child_pid);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
 }

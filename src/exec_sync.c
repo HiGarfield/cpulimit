@@ -131,6 +131,13 @@ int wait_for_child_exec(pid_t child_pid, int sync_read_fd) {
     ssize_t n_read;
     int poll_result, quit_requested = 0;
 
+    /* Never wait for or signal PID 1 or an invalid PID. */
+    if (child_pid <= 1) {
+        if (sync_read_fd >= 0) {
+            close(sync_read_fd);
+        }
+        return -1;
+    }
     /* Wait for the readiness byte written after setpgid() and handler reset. */
     for (;;) {
         poll_result = wait_for_sync_data(sync_read_fd);

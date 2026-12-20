@@ -47,7 +47,8 @@ extern "C" {
  * @note Bounded polls recheck the quit flag even though the handlers use
  *       SA_RESTART. A child that finishes setup still follows the normal
  *       signal-forwarding path; a stalled one is killed and reaped after
- *       a short grace period.
+ *       a short grace period. An invalid PID (<= 1) is rejected immediately
+ *       after closing sync_read_fd when it is non-negative.
  */
 int wait_for_child_exec(pid_t child_pid, int sync_read_fd);
 
