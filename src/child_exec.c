@@ -168,6 +168,12 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
     const char *exec_path;
     char *resolved;
 
+    if (cfg == NULL) {
+        close(sync_read_fd);
+        close(sync_write_fd);
+        exit(EXIT_FAILURE);
+    }
+
     /* Lead a new process group so signals reach the whole command tree. */
     if (setpgid(0, 0) < 0) {
         perror("setpgid");

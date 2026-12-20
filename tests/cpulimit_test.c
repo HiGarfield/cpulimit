@@ -24635,6 +24635,34 @@ static void test_limiter_skips_resume_when_identity_unknown(void) {
 }
 
 /**
+ * @brief A NULL command configuration must fail cleanly in the child
+ */
+static void test_exec_child_rejects_null_cfg(void) {
+    int sync_pipe[2];
+    pid_t child, waited;
+    int status, exited, exit_code, ret;
+
+    ret = pipe(sync_pipe);
+    assert(ret == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        exec_child_process(NULL, sync_pipe[0], sync_pipe[1]);
+        _exit(EXIT_FAILURE);
+    }
+    close(sync_pipe[0]);
+    close(sync_pipe[1]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_FAILURE);
+}
+
+/**
  * @brief A failed PATH buffer allocation must be reported
  *
  * @note child_exec.c used to silently skip the shebang precheck when its
@@ -25041,6 +25069,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_exec_sync_quit_during_stalled_setup);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_resumes_target);
     RUN_TEST(test_limiter_skips_resume_when_identity_unknown);
+    RUN_TEST(test_exec_child_rejects_null_cfg);
     RUN_TEST(test_exec_child_reports_path_allocation_failure);
     RUN_TEST(test_exec_child_path_allocation_failure_stops_before_exec);
     RUN_TEST(test_exec_child_flushes_output_and_runs_atexit);
