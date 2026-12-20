@@ -290,9 +290,15 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
  */
 int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     const struct timespec wait_time = {2, 0};
-    int pid_mode = cfg->target_pid > 0, exit_status = EXIT_SUCCESS;
+    int pid_mode, exit_status = EXIT_SUCCESS;
     /* A PID names one process; waiting for its return could limit another. */
-    int lazy_mode = cfg->lazy_mode || pid_mode;
+    int lazy_mode;
+
+    if (cfg == NULL) {
+        return EXIT_FAILURE;
+    }
+    pid_mode = cfg->target_pid > 0;
+    lazy_mode = cfg->lazy_mode || pid_mode;
 
     /* Non-lazy mode keeps re-resolving the target for as long as it runs. */
     while (!is_quit_flag_set()) {

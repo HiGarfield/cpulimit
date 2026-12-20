@@ -10544,6 +10544,29 @@ static void test_limiter_run_command_mode_verbose(void) {
 }
 
 /**
+ * @brief A NULL configuration must be rejected by the PID/exe entry point
+ */
+static void test_limiter_pid_or_exe_mode_rejects_null_cfg(void) {
+    pid_t pid, waited;
+    int status, exited, exit_code;
+
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        int ret = run_pid_or_exe_mode(NULL);
+        _exit(ret == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+}
+
+/**
  * @brief Test run_pid_or_exe_mode with a PID (pid_mode=1) that does not exist
  *
  * @note Uses INT_MAX which is virtually guaranteed to be non-existent;
@@ -24956,6 +24979,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_command_mode_forwards_signal_without_group);
     RUN_TEST(test_limiter_run_command_mode_shebang_interpreter_inaccessible);
     RUN_TEST(test_limiter_run_command_mode_verbose);
+    RUN_TEST(test_limiter_pid_or_exe_mode_rejects_null_cfg);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_pid_not_found);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_waits_without_target);
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
