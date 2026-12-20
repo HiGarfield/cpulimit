@@ -174,7 +174,18 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
 
     size = payload_size;
     if (sysctl(mib, 3, procargs, &size, NULL, 0) != 0) {
-        int read_result = classify_process_read_error();
+        int read_result;
+        /*
+         * XNU returns EIO when it cannot copy the target's VM map, which
+         * happens while a process exits or when its memory is protected.
+         * That is a per-process condition: skip it instead of aborting
+         * the whole scan, keeping ENOMEM and other errors fatal.
+         */
+        if (errno == EIO) {
+            free(procargs);
+            return -1;
+        }
+        read_result = classify_process_read_error();
         free(procargs);
         return read_result;
     }

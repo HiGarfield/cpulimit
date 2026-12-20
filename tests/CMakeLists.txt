@@ -84,6 +84,14 @@ set(CPULIMIT_TEST_SEAM_UPDATE
 set(CPULIMIT_TEST_SEAM_STARTTIME
     get_process_start_time=cpulimit_test_get_process_start_time)
 
+# Only the macOS backend calls sysctl(), so the rename is scoped to that
+# source and lets a test inject per-process argv[0] read failures.
+if(APPLE)
+    set_source_files_properties(
+        ${PROJECT_SOURCE_DIR}/src/process_iterator_apple.c
+        PROPERTIES COMPILE_DEFINITIONS "sysctl=cpulimit_test_sysctl")
+endif()
+
 set(CPULIMIT_TEST_SEAM_TIME_ITER_DEFINERS
     ${PROJECT_SOURCE_DIR}/src/time_util.c
     ${PROJECT_SOURCE_DIR}/src/process_iterator_linux.c

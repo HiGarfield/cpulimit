@@ -12498,6 +12498,10 @@ long cpulimit_test_random(void);
 int cpulimit_test_getloadavg(double *loadavg, int nelem);
 double cpulimit_test_get_process_start_time(pid_t pid);
 struct list_node *cpulimit_test_add_list_elem(struct list *lst, void *elem);
+#if defined(__APPLE__)
+int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp,
+                         size_t *oldlenp, void *newp, size_t newlen);
+#endif
 
 /* NOLINTEND(misc-use-internal-linkage) */
 
@@ -12524,6 +12528,11 @@ static int seam_list_elem_fails_next = 0;
 static int seam_list_elem_call_count = 0;
 static int seam_list_elem_fail_call = 0;
 static int seam_malloc_fails = 0;
+#if defined(__APPLE__)
+/* When non-zero, sysctl() fails KERN_PROCARGS2 for seam_sysctl_pid. */
+static int seam_sysctl_errno = 0;
+static pid_t seam_sysctl_pid = 0;
+#endif
 
 static void seam_reset(void) {
     seam_active = 0;
@@ -12556,6 +12565,10 @@ static void seam_reset(void) {
     seam_list_elem_call_count = 0;
     seam_list_elem_fail_call = 0;
     seam_malloc_fails = 0;
+#if defined(__APPLE__)
+    seam_sysctl_errno = 0;
+    seam_sysctl_pid = 0;
+#endif
     seam_next_process_fails = 0;
     seam_single_pid_scan_fails = 0;
     seam_single_pid_fail_active = 0;
@@ -12705,6 +12718,58 @@ static void test_process_name_matches_cmd_rejects_empty_basename(void) {
     assert(same == 0);
     assert(valid == 1);
 }
+
+/**
+ * @brief An argv[0]-read EIO on one process must not abort a name scan
+ *
+ * @note XNU returns EIO from KERN_PROCARGS2 when it cannot copy the target's
+ *       VM map, for example while that process exits. The scan must skip
+ *       that entry instead of discarding the candidates collected so far,
+ *       while a hard resource error such as ENOMEM still aborts the scan.
+ */
+#if defined(__APPLE__)
+static void test_apple_finder_skips_argv0_eio(void) {
+    char *self_buf;
+    const char *self_command;
+    const char *self_name;
+    pid_t parent;
+    pid_t result;
+
+    self_buf = (char *)malloc(CMD_BUFF_SIZE);
+    if (self_buf == NULL) {
+        fprintf(stderr, "malloc failed %s(%d)\n", __FILE__, __LINE__);
+        exit(EXIT_FAILURE);
+    }
+    self_command = get_self_command(self_buf, CMD_BUFF_SIZE);
+    assert(self_command != NULL);
+    self_name = get_file_basename(self_command);
+    assert(self_name[0] != '\0');
+
+    parent = getppid();
+    assert(parent > 1);
+
+    seam_reset();
+    seam_sysctl_pid = parent;
+    seam_sysctl_errno = EIO;
+    test_mute_output();
+    result = find_process_by_name(self_name);
+    test_unmute_output();
+    seam_sysctl_errno = 0;
+    seam_sysctl_pid = 0;
+    assert(result != 0);
+
+    seam_sysctl_pid = parent;
+    seam_sysctl_errno = ENOMEM;
+    test_mute_output();
+    result = find_process_by_name(self_name);
+    test_unmute_output();
+    seam_sysctl_errno = 0;
+    seam_sysctl_pid = 0;
+    assert(result == 0);
+
+    free(self_buf);
+}
+#endif /* __APPLE__ */
 
 /**
  * @brief A truncated argv[0] must never be matched by name
@@ -16950,6 +17015,34 @@ void *cpulimit_test_malloc(size_t size) {
     }
     return malloc(size);
 }
+
+#if defined(__APPLE__)
+/**
+ * @brief Replacement for sysctl(), for process_iterator_apple.c only
+ *
+ * @param name MIB array
+ * @param namelen Number of MIB elements
+ * @param oldp Output buffer
+ * @param oldlenp Output buffer size
+ * @param newp New value, unused here
+ * @param newlen New value size
+ * @return Forwarded result, or -1 with the injected errno
+ *
+ * While armed, KERN_PROCARGS2 lookups for one PID fail with the scripted
+ * errno; every other call is forwarded to the real sysctl().
+ */
+/* cppcheck-suppress unusedFunction */
+int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp,
+                         size_t *oldlenp, void *newp, size_t newlen) {
+    if (seam_sysctl_errno != 0 && namelen >= 3 && name[0] == CTL_KERN &&
+        name[1] == KERN_PROCARGS2 &&
+        (pid_t)name[2] == seam_sysctl_pid) {
+        errno = seam_sysctl_errno;
+        return -1;
+    }
+    return sysctl(name, namelen, oldp, oldlenp, newp, newlen);
+}
+#endif
 
 /**
  * @brief Replacement for add_list_elem(), for process_set.c only
@@ -24301,6 +24394,9 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_pid_reports_eacces);
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
     RUN_TEST(test_process_name_matches_cmd_rejects_empty_basename);
+#if defined(__APPLE__)
+    RUN_TEST(test_apple_finder_skips_argv0_eio);
+#endif
     RUN_TEST(test_find_by_name_skips_truncated_command);
     RUN_TEST(test_process_name_scan_skips_invalid_pids);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);
