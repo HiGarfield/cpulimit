@@ -466,8 +466,10 @@ For each compiler (`gcc`, then `clang`), checks MUST run in this order:
 
 `cmake --build build --target format` MUST NOT be used as the verification step
 because it rewrites sources in place. The `valgrind` target MAY print a skip
-message for static or cross builds; local verification MUST use a dynamic
-Release build.
+message for static, cross-compiled, or macOS builds (CMakeLists.txt disables it
+on macOS because valgrind's signal handling aborts there), or when tests are
+disabled; on Linux and FreeBSD local verification MUST use a dynamic Release
+build.
 
 Additional requirements MUST be enforced:
 
@@ -507,13 +509,13 @@ Additional requirements MUST be enforced:
 
 - `.github/workflows/CI.yml` runs on Ubuntu 22.04/24.04/26.04, macOS 15/26,
   and FreeBSD 14.5/15.1 (x86_64 and aarch64). It builds gcc and clang
-  Release configurations on every job, builds release artifacts (musl i486
-  static on Ubuntu, universal macOS binaries, and FreeBSD clang binaries),
-  and runs the whole `cpulimit_test` suite for each of the gcc and clang
-  Release builds as root from a randomly named copy under `tests/`. For
-  non-pull-request events it also publishes and
-  prunes releases and syncs `develop`. It runs no `ctest`, `check`,
-  `valgrind`, `make test`, or formatting verification.
+  Release configurations in both build matrix jobs, builds release artifacts
+  (musl i486 static on Ubuntu, universal macOS binaries, and FreeBSD clang
+  binaries), and runs the whole `cpulimit_test` suite for each of the gcc and
+  clang Release builds as root from a randomly named copy under `tests/`. For
+  non-pull-request events it also publishes and prunes releases and syncs
+  `develop`. It runs no `ctest`, `check`, `valgrind`, `make test`, or
+  formatting verification.
 - The checks in "Test and Analysis Requirements" MUST therefore be run
   locally and MUST pass before a change is proposed; a green CI job means only
   that the configured Release builds and their per-compiler suite runs
@@ -582,6 +584,8 @@ Additional requirements MUST be enforced:
   command's process group
 - `limit_process.[ch]`: enforcement loop (`SIGSTOP` / `SIGCONT`)
 - `process_set.[ch]`: tracked-process set and descendant handling
+- `stopped_pids.[ch]`: suspension records for PIDs stopped by the group, and
+  resumption of records that leave the group
 - `process_finder.[ch]`: PID/executable target resolution
 - `process_iterator.h`: process iteration API
   - `process_iterator_common.c`: platform-independent filter matching
@@ -609,14 +613,16 @@ Additional requirements MUST be enforced:
 - `busy.c`: pthread-based CPU load helper
 - `multi_process_busy.c`: fork-based multi-process load helper
 - `Makefile` and `CMakeLists.txt`: two definitions of the same test build,
-  and they MUST be kept in step. The deterministic seams are compile-time
-  renames listed once per definition (`SEAM_*_FLAGS` in the Makefile,
-  `CPULIMIT_TEST_SEAM_*` in the CMakeLists); a rename added to one list and
-  not the other silently changes what that build actually exercises. Any
-  change to one list MUST be mirrored in the other, and both
-  `ctest`/`./tests/cpulimit_test` after a CMake build and `make test` MUST be
-  run: the two start the suite from different working directories, so they
-  do not run identical scenarios.
+  and they MUST be kept in step so both exercise the same deterministic
+  seams. The seams are compile-time `-Dname=cpulimit_test_name` renames
+  applied per translation unit: `SEAM_*_FLAGS` in the Makefile and
+  `CPULIMIT_TEST_SEAM_*` in the CMakeLists (CMake additionally sets the
+  Apple-only `sysctl` rename via `set_source_files_properties` and inlines
+  the `add_list_elem` rename in the update definitions). Any rename added
+  to one definition MUST be mirrored in the other, and both
+  `ctest`/`./tests/cpulimit_test` after a CMake build and `make test` MUST
+  be run: the two start the suite from different working directories, so
+  they do not run identical scenarios.
 
 ## CMake Helpers (`/cmake`)
 
