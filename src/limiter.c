@@ -211,11 +211,12 @@ static int resolve_target(const struct cpulimit_cfg *cfg, int pid_mode,
  * @param found_pid PID that resolved and proved still to be the target.
  * @param target_start_time Identity obtained while resolving the target.
  * @param exit_status In/out: the run's exit status.
+ * @param scan_failures In/out: consecutive scan-failure streak.
  */
 static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                                     int lazy_mode, pid_t found_pid,
-                                    double target_start_time,
-                                    int *exit_status) {
+                                    double target_start_time, int *exit_status,
+                                    unsigned int *scan_failures) {
     int limit_status;
     int identity_confirmed = 0;
     double current_start;
@@ -251,18 +252,23 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         }
     }
 
+    /* Any attempt without a scan failure ends the failure streak. */
+    if (limit_status != LIMIT_PROCESS_SCAN_FAILED &&
+        limit_status != LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
+        *scan_failures = 0;
+    }
+
     if (limit_status == LIMIT_PROCESS_SCAN_FAILED ||
         limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
-        /* A watching run retries the scan; only -v narrates the retry. */
-        /* Lazy and stranded outcomes end the run, so report them always. */
-        if (!cfg->verbose &&
-            (lazy_mode ||
-             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED)) {
+        /* Report a silent scan-failure streak once, at its start. */
+        /* A watching run retries the streak; -v narrates every attempt. */
+        if (!cfg->verbose && *scan_failures == 0) {
             fprintf(
                 stderr,
                 "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
                 (long)found_pid);
         }
+        (*scan_failures)++;
         if (lazy_mode ||
             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
             *exit_status = EXIT_FAILURE;
@@ -287,13 +293,14 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
  *
  * Lazy mode makes one attempt. Otherwise the run keeps re-resolving and
  * re-limiting until a group-building failure or a stranded member ends it;
- * a scan failure after the group is built is retried. cpulimit itself is
- * never a target.
+ * a scan failure after the group is built is reported once per streak and
+ * retried. cpulimit itself is never a target.
  *
  * @note A PID target always runs in lazy mode, even without -z.
  */
 int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     const struct timespec wait_time = {2, 0};
+    unsigned int scan_failures = 0;
     int pid_mode, exit_status = EXIT_SUCCESS;
     /* A PID names one process; waiting for its return could limit another. */
     int lazy_mode;
@@ -368,7 +375,8 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 }
             } else {
                 limit_and_resume_target(cfg, lazy_mode, found_pid,
-                                        target_start_time, &exit_status);
+                                        target_start_time, &exit_status,
+                                        &scan_failures);
             }
         }
 

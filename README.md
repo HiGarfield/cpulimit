@@ -94,11 +94,13 @@ interchangeable; only the trailing link flag differs per platform
 
 Without `-v`, cpulimit prints no statistics or progress. Non-fatal runtime
 conditions stay silent: a target that has not appeared yet, a target that
-refuses to be signalled, a retried scan failure, or a failed resume that the
-run continues past. Fatal errors that end a run are always printed, with or
-without `-v`: for example bad command-line arguments and their usage message,
-a lazy run whose target does not exist, a scan failure that ends a lazy run,
-or a process left stopped that only `kill -CONT` can recover.
+refuses to be signalled, or a failed resume that the run continues past. A
+scan failure that a watching run retries is printed once per consecutive
+streak, then repeated only after the condition clears and recurs. Fatal
+errors that end a run are always printed, with or without `-v`: for example
+bad command-line arguments and their usage message, a lazy run whose target
+does not exist, a scan failure that ends a lazy run, or a process left
+stopped that only `kill -CONT` can recover.
 
 With `-v`, non-fatal conditions and the per-cycle progress are reported as
 they occur.

@@ -13517,7 +13517,7 @@ static void test_non_verbose_watch_miss_is_silent(void) {
  *       starts, even without -v. The script below fails twice, succeeds once
  *       and fails again; the parking wait is the fourth one, so the second
  *       streak is already complete when the parent ends the run. Verified by
- *       mutation: dropping the caller-side diagnostic leaves capture empty.
+ *       mutation: dropping the streak diagnostic leaves capture empty.
  */
 static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
     int err_pipe[2];
@@ -13637,7 +13637,7 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
@@ -13647,9 +13647,9 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
  * @note A streak is consecutive scan failures. An attempt that ends without
  *       one (here NO_TARGET) clears the condition, so a later failure starts
  *       a new streak and must be reported again in a silent run. The script
- *       fails, misses the target, fails, then ends the run; the old code kept
- *       the streak across NO_TARGET and printed only the first line.
- *       Verified by mutation: removing the reset leaves report_count at 1.
+ *       fails, misses the target, fails, then ends the run; the two streaks
+ *       must produce two diagnostic lines. Verified by mutation: removing
+ *       the streak report leaves report_count at 0.
  */
 static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
     int err_pipe[2];
@@ -13742,7 +13742,7 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
@@ -14225,13 +14225,14 @@ static void test_get_process_start_time_close_failure_is_unknown(void) {
 }
 
 /**
- * @brief Repeated scan causes are not printed by a silent watch run
+ * @brief Repeated scan causes print one line per streak in a silent watch
  *
  * @note update_process_set() used to print the clock failure on every
  *       attempt, while the run only needs one user-facing line per streak.
- *       The seam fails every third clock read, so three separate attempts
- *       each hit the same error after their group was built. Verified by
- *       restoring the per-attempt perror() produces three "get_current_time"
+ *       The seam fails every third clock read, so three consecutive attempts
+ *       each hit the same error after their group was built and must print
+ *       exactly one "Process group scan failed" line. Verified by restoring
+ *       the per-attempt perror(), which produces three "get_current_time"
  *       lines instead of none.
  */
 static void test_non_verbose_scan_error_not_spammed(void) {
@@ -14354,7 +14355,7 @@ static void test_non_verbose_scan_error_not_spammed(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
     assert(clock_lines == 0);
-    assert(scan_lines == 0);
+    assert(scan_lines == 1);
     free(capture);
 }
 
