@@ -9109,7 +9109,7 @@ static pid_t spawn_pause_child(char *fake_argv0) {
 static int read_process_command(pid_t pid, struct process *proc) {
     struct process_iterator iter;
     struct process_filter filter;
-    int ret;
+    int ret, close_ret;
 
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
@@ -9119,7 +9119,8 @@ static int read_process_command(pid_t pid, struct process *proc) {
         return -1;
     }
     ret = get_next_process(&iter, proc);
-    assert(close_process_iterator(&iter) == 0);
+    close_ret = close_process_iterator(&iter);
+    assert(close_ret == 0);
     return ret == 0 ? 0 : -1;
 }
 
@@ -9138,7 +9139,7 @@ static void test_process_iterator_command_truncation(void) {
     char *ok_name, *long_name;
     struct process *proc;
     pid_t child;
-    int attempt, found_ok, found_long, ret;
+    int attempt, found_ok, found_long, ret, cmp_ret;
     size_t name_len;
 
     ok_name = (char *)malloc((size_t)CMD_BUFF_SIZE + 1);
@@ -9167,7 +9168,8 @@ static void test_process_iterator_command_truncation(void) {
     }
     if (found_ok) {
         assert(proc->command_truncated == 0);
-        assert(strcmp(proc->command, ok_name) == 0);
+        cmp_ret = strcmp(proc->command, ok_name);
+        assert(cmp_ret == 0);
     }
     kill_and_wait(child, SIGKILL);
 
@@ -9182,8 +9184,12 @@ static void test_process_iterator_command_truncation(void) {
         }
     }
     if (found_long) {
-        assert(strlen(proc->command) == (size_t)CMD_BUFF_SIZE - 1);
-        assert(strncmp(proc->command, long_name, name_len) == 0);
+        size_t cmd_len;
+
+        cmd_len = strlen(proc->command);
+        assert(cmd_len == (size_t)CMD_BUFF_SIZE - 1);
+        cmp_ret = strncmp(proc->command, long_name, name_len);
+        assert(cmp_ret == 0);
     }
     kill_and_wait(child, SIGKILL);
 
@@ -14205,6 +14211,7 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
 static void test_get_process_start_time_close_failure_is_unknown(void) {
     struct seam_proc *frame;
     double start;
+    int matches;
 
     frame = (struct seam_proc *)malloc(sizeof(*frame));
     assert(frame != NULL);
@@ -14220,7 +14227,8 @@ static void test_get_process_start_time_close_failure_is_unknown(void) {
     seam_close_fails = 0;
     seam_active = 0;
 
-    assert(start_time_matches(start, UNKNOWN_START_TIME));
+    matches = start_time_matches(start, UNKNOWN_START_TIME);
+    assert(matches == 1);
     free(frame);
 }
 
@@ -22145,7 +22153,7 @@ static void test_init_process_set_checks_resolved_identity(void) {
 static void test_update_process_set_adopts_first_seen_target(void) {
     struct process_set proc_set;
     struct seam_proc *frames = (struct seam_proc *)malloc(2 * sizeof(*frames));
-    int ret;
+    int ret, matches, empty;
 
     assert(frames != NULL);
     memset(frames, 0, 2 * sizeof(*frames));
@@ -22163,16 +22171,20 @@ static void test_update_process_set_adopts_first_seen_target(void) {
     ret = init_process_set(&proc_set, (pid_t)SEAM_TARGET_PID, 0,
                            UNKNOWN_START_TIME);
     assert(ret == 0);
-    assert(start_time_matches(proc_set.target_start_time, UNKNOWN_START_TIME));
+    matches =
+        start_time_matches(proc_set.target_start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
 
     ret = update_process_set(&proc_set);
     assert(ret == 0);
-    assert(start_time_matches(proc_set.target_start_time, 1000.0));
+    matches = start_time_matches(proc_set.target_start_time, 1000.0);
+    assert(matches == 1);
 
     ret = update_process_set(&proc_set);
     assert(ret == 0);
     assert(proc_set.target_replaced == 1);
-    assert(process_set_is_empty(&proc_set));
+    empty = process_set_is_empty(&proc_set);
+    assert(empty);
 
     ret = close_process_set(&proc_set);
     assert(ret == 0);
@@ -22229,7 +22241,7 @@ static void test_process_set_unknown_start_survives_cpu_reset(void) {
     const pid_t child = 4251;
     const double base = 1000.0, later = 2000.0;
     const struct process *tracked;
-    int assert_rc, stop_before, stop_after;
+    int assert_rc, stop_before, stop_after, matches;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -22245,7 +22257,8 @@ static void test_process_set_unknown_start_survives_cpu_reset(void) {
     assert(assert_rc == 0);
     tracked = find_in_process_table(proc_set.proc_table, child);
     assert(tracked != NULL);
-    assert(start_time_matches(tracked->start_time, UNKNOWN_START_TIME));
+    matches = start_time_matches(tracked->start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
 
     /* CPU time drops (the reset branch) and the scan now reports a start. */
     frame[0].cpu_time = 10.0;
@@ -22253,7 +22266,8 @@ static void test_process_set_unknown_start_survives_cpu_reset(void) {
     seam_push_frame(frame, 1);
     assert_rc = update_process_set(&proc_set);
     assert(assert_rc == 0);
-    assert(start_time_matches(tracked->start_time, UNKNOWN_START_TIME));
+    matches = start_time_matches(tracked->start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
 
     stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
                                      child, SIGSTOP);
@@ -22284,7 +22298,8 @@ static void test_process_set_unknown_start_survives_cpu_reset(void) {
     seam_push_frame(frame, 1);
     assert_rc = update_process_set(&proc_set);
     assert(assert_rc == 0);
-    assert(start_time_matches(tracked->start_time, base));
+    matches = start_time_matches(tracked->start_time, base);
+    assert(matches == 1);
 
     stop_before = seam_count_signals(seam_signals, (int)seam_signal_count,
                                      child, SIGSTOP);
@@ -22316,7 +22331,9 @@ static void test_process_set_skips_invalid_pids(void) {
     struct seam_proc *frames =
         (struct seam_proc *)malloc(4 * sizeof(struct seam_proc));
     struct process *members[4];
+    const struct process *found;
     const pid_t valid = 4252, valid_signal = 4253;
+    size_t count;
     int i, assert_rc, before, after;
 
     assert(frames != NULL);
@@ -22340,11 +22357,16 @@ static void test_process_set_skips_invalid_pids(void) {
     seam_active = 1;
     assert_rc = init_process_set(&proc_set, 0, 0, UNKNOWN_START_TIME);
     assert(assert_rc == 0);
-    assert(process_set_member_count(&proc_set) == 1);
-    assert(find_in_process_table(proc_set.proc_table, 0) == NULL);
-    assert(find_in_process_table(proc_set.proc_table, -7) == NULL);
-    assert(find_in_process_table(proc_set.proc_table, 1) == NULL);
-    assert(find_in_process_table(proc_set.proc_table, valid) != NULL);
+    count = process_set_member_count(&proc_set);
+    assert(count == 1);
+    found = find_in_process_table(proc_set.proc_table, 0);
+    assert(found == NULL);
+    found = find_in_process_table(proc_set.proc_table, -7);
+    assert(found == NULL);
+    found = find_in_process_table(proc_set.proc_table, 1);
+    assert(found == NULL);
+    found = find_in_process_table(proc_set.proc_table, valid);
+    assert(found != NULL);
     assert_rc = close_process_set(&proc_set);
     assert(assert_rc == 0);
     seam_active = 0;
@@ -22361,6 +22383,8 @@ static void test_process_set_skips_invalid_pids(void) {
     init_list(proc_set.stopped_pids);
 
     for (i = 0; i < 4; i++) {
+        const struct list_node *node;
+
         members[i] = (struct process *)malloc(sizeof(struct process));
         assert(members[i] != NULL);
         memset(members[i], 0, sizeof(*members[i]));
@@ -22376,7 +22400,8 @@ static void test_process_set_skips_invalid_pids(void) {
         } else {
             members[i]->pid = valid_signal;
         }
-        assert(add_list_elem(proc_set.proc_list, members[i]) != NULL);
+        node = add_list_elem(proc_set.proc_list, members[i]);
+        assert(node != NULL);
     }
 
     seam_reset();
@@ -22404,9 +22429,12 @@ static void test_process_set_skips_invalid_pids(void) {
         (struct list *)malloc(sizeof(*empty_set.stopped_pids));
     assert(empty_set.stopped_pids != NULL);
     init_list(empty_set.stopped_pids);
-    assert(record_stopped_pid(&empty_set, 0, UNKNOWN_START_TIME) == 0);
-    assert(record_stopped_pid(&empty_set, -7, UNKNOWN_START_TIME) == 0);
-    assert(record_stopped_pid(&empty_set, 1, UNKNOWN_START_TIME) == 0);
+    assert_rc = record_stopped_pid(&empty_set, 0, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
+    assert_rc = record_stopped_pid(&empty_set, -7, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
+    assert_rc = record_stopped_pid(&empty_set, 1, UNKNOWN_START_TIME);
+    assert(assert_rc == 0);
 
     before = (int)seam_signal_count;
     assert_rc = process_set_send_signal(&empty_set, SIGCONT, 0);
@@ -22442,12 +22470,14 @@ static void test_limit_process_rejects_invalid_target_pid(void) {
     frame->start_time = 10.0;
 
     for (idx = 0; idx < 3; idx++) {
+        int status;
+
         seam_reset();
         seam_push_frame(frame, 1);
         seam_push_frame(NULL, 0);
         seam_active = 1;
-        assert(limit_process(bad_pids[idx], 0.5, 1, 0, UNKNOWN_START_TIME) ==
-               LIMIT_PROCESS_NO_TARGET);
+        status = limit_process(bad_pids[idx], 0.5, 1, 0, UNKNOWN_START_TIME);
+        assert(status == LIMIT_PROCESS_NO_TARGET);
         assert(seam_frames_served == 0);
         seam_active = 0;
     }
@@ -22892,7 +22922,7 @@ static void test_record_stopped_pid_undo_skips_recycled_pid(void) {
 static void test_stopped_pids_resume_skips_null_record(void) {
     struct list stopped;
     const struct list_node *node;
-    int failed;
+    int failed, empty;
 
     init_list(&stopped);
     node = add_list_elem(&stopped, NULL);
@@ -22900,7 +22930,8 @@ static void test_stopped_pids_resume_skips_null_record(void) {
 
     failed = stopped_pids_resume_departed(&stopped, NULL, 0);
     assert(failed == 0);
-    assert(is_empty_list(&stopped));
+    empty = is_empty_list(&stopped);
+    assert(empty);
 }
 
 /**
@@ -24018,7 +24049,7 @@ static void
 test_process_has_other_name_close_failure_unknowns_start_time(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
     double start_time;
-    int result;
+    int result, matches;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -24041,7 +24072,8 @@ test_process_has_other_name_close_failure_unknowns_start_time(void) {
     free(frame);
 
     assert(result == -1);
-    assert(start_time_matches(start_time, UNKNOWN_START_TIME));
+    matches = start_time_matches(start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
 }
 
 /**
@@ -24511,7 +24543,7 @@ static void test_limiter_name_check_binds_target_identity(void) {
     struct cpulimit_cfg cfg;
     struct seam_proc *frames;
     double seen_start;
-    int mode_result, calls;
+    int mode_result, calls, matches;
 
     frames = (struct seam_proc *)malloc(2 * sizeof(*frames));
     assert(frames != NULL);
@@ -24547,7 +24579,8 @@ static void test_limiter_name_check_binds_target_identity(void) {
 
     assert(mode_result == EXIT_FAILURE);
     assert(calls == 1);
-    assert(start_time_matches(seen_start, 1000.0));
+    matches = start_time_matches(seen_start, 1000.0);
+    assert(matches == 1);
 }
 
 /**
@@ -25081,11 +25114,12 @@ static void test_exec_child_flushes_output_and_runs_atexit(void) {
  */
 static void test_collect_stopped_child_impl(int fail_cont) {
     struct cpulimit_cfg cfg;
-    int report_pipe[2], status;
+    int report_pipe[2], status, pipe_ret, exited, exit_code;
     pid_t wrapper, target = 0, waited;
     ssize_t got;
 
-    assert(pipe(report_pipe) == 0);
+    pipe_ret = pipe(report_pipe);
+    assert(pipe_ret == 0);
     fflush(stdout);
     fflush(stderr);
     wrapper = fork();
@@ -25143,8 +25177,10 @@ static void test_collect_stopped_child_impl(int fail_cont) {
         kill(target, SIGCONT);
         kill(target, SIGKILL);
     }
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == 0);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == 0);
 }
 
 /**
@@ -25383,11 +25419,12 @@ static void test_exec_sync_rejects_invalid_child_pid(void) {
  *       alarm turns the old infinite loop into a test failure.
  */
 static void test_child_wait_fails_when_stopped_child_unsignallable(void) {
-    int report_pipe[2], status;
+    int report_pipe[2], status, pipe_ret, exited, exit_code;
     pid_t wrapper, target = 0, waited;
     ssize_t got;
 
-    assert(pipe(report_pipe) == 0);
+    pipe_ret = pipe(report_pipe);
+    assert(pipe_ret == 0);
     fflush(stdout);
     fflush(stderr);
     wrapper = fork();
@@ -25442,8 +25479,10 @@ static void test_child_wait_fails_when_stopped_child_unsignallable(void) {
         kill(target, SIGCONT);
         kill(target, SIGKILL);
     }
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == 0);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == 0);
 }
 
 /**
@@ -25456,6 +25495,7 @@ static void test_child_wait_fails_when_stopped_child_unsignallable(void) {
 static void test_get_process_start_time_rejects_pid_one(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
     double start;
+    int matches;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -25472,7 +25512,8 @@ static void test_get_process_start_time_rejects_pid_one(void) {
     seam_reset();
     free(frame);
 
-    assert(start_time_matches(start, UNKNOWN_START_TIME));
+    matches = start_time_matches(start, UNKNOWN_START_TIME);
+    assert(matches == 1);
 }
 
 /**
@@ -25486,7 +25527,7 @@ static void test_get_process_start_time_rejects_pid_one(void) {
 static void test_process_has_other_name_rejects_pid_one(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
     double start_time = 9999.0;
-    int result;
+    int result, matches;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -25504,7 +25545,8 @@ static void test_process_has_other_name_rejects_pid_one(void) {
     free(frame);
 
     assert(result == -1);
-    assert(start_time_matches(start_time, UNKNOWN_START_TIME));
+    matches = start_time_matches(start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
 }
 
 /**
@@ -25518,7 +25560,7 @@ static void test_process_has_other_name_rejects_pid_one(void) {
  */
 static void test_limiter_pid_or_exe_mode_rejects_missing_target(void) {
     pid_t pid, waited;
-    int status;
+    int status, exited, exit_code;
 
     fflush(stdout);
     fflush(stderr);
@@ -25550,8 +25592,10 @@ static void test_limiter_pid_or_exe_mode_rejects_missing_target(void) {
     }
     waited = waitpid(pid, &status, 0);
     assert(waited == pid);
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == EXIT_SUCCESS);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
 }
 
 /**
@@ -25565,7 +25609,7 @@ static void test_limiter_pid_or_exe_mode_rejects_missing_target(void) {
  */
 static void test_exec_sync_rejects_invalid_read_fd(void) {
     pid_t pid, waited;
-    int status;
+    int status, exited, exit_code;
 
     fflush(stdout);
     fflush(stderr);
@@ -25579,8 +25623,10 @@ static void test_exec_sync_rejects_invalid_read_fd(void) {
     }
     waited = waitpid(pid, &status, 0);
     assert(waited == pid);
-    assert(WIFEXITED(status));
-    assert(WEXITSTATUS(status) == EXIT_SUCCESS);
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == EXIT_SUCCESS);
 }
 
 static void run_timing_seam_tests(void) {
