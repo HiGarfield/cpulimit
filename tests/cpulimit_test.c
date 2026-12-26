@@ -6713,7 +6713,7 @@ static void test_multi_process_busy_path_in_copied_binary_layout(void) {
  */
 static void test_reap_by_name_spares_unrelated_process(void) {
     char *mpb_path;
-    char count[] = "2";
+    char count[8] = "2";
     int pid_pipe[2], assert_rc, found;
     pid_t intermediate, sentinel, waited;
     int status, running;
@@ -6838,7 +6838,7 @@ static void test_process_finder_find_by_name_ancestor_pref(void) {
         return;
     }
     if (child_pid == 0) {
-        char proc_count[] = "2"; /* request at least 2 processes total */
+        char proc_count[8] = "2"; /* request at least 2 processes total */
         char *child_argv[3];
         /*
          * Become the leader of a new process group so that the
@@ -8425,7 +8425,7 @@ static void test_limiter_run_command_mode(void) {
     pid_t pid, waited;
     int status, exited, exit_code;
     struct cpulimit_cfg cfg;
-    char cmd[] = "true";
+    char cmd[8] = "true";
     char *args[2];
 
     args[0] = cmd;
@@ -10540,7 +10540,7 @@ static void test_limiter_run_command_mode_verbose(void) {
     pid_t pid, waited;
     int status, exited, exit_code;
     struct cpulimit_cfg cfg;
-    char cmd[] = "true";
+    char cmd[8] = "true";
     char *args[2];
 
     args[0] = cmd;
@@ -10642,7 +10642,7 @@ static void test_limiter_run_command_mode_false(void) {
     pid_t pid, waited;
     int status, exited, exit_code;
     struct cpulimit_cfg cfg;
-    char cmd[] = "false";
+    char cmd[8] = "false";
     char *args[2];
 
     args[0] = cmd;
@@ -11055,8 +11055,8 @@ static void test_limiter_run_command_mode_quit_signal(void) {
     assert(wrapper_pid >= 0);
     if (wrapper_pid == 0) {
         struct cpulimit_cfg cfg;
-        char cmd[] = "sleep";
-        char arg1[] = "60";
+        char cmd[8] = "sleep";
+        char arg1[8] = "60";
         char *args[3];
         int mode_result;
 
@@ -11134,8 +11134,8 @@ static void test_limiter_run_command_mode_signal_forwarding(void) {
     assert(wrapper_pid >= 0);
     if (wrapper_pid == 0) {
         struct cpulimit_cfg cfg;
-        char cmd[] = "sleep";
-        char arg1[] = "60";
+        char cmd[8] = "sleep";
+        char arg1[8] = "60";
         char *args[3];
         int mode_result;
 
@@ -11549,8 +11549,8 @@ static void test_limiter_race_quit_flag_preset_before_limit(void) {
     assert(wrapper_pid >= 0);
     if (wrapper_pid == 0) {
         struct cpulimit_cfg cfg;
-        char cmd[] = "sleep";
-        char arg1[] = "60";
+        char cmd[8] = "sleep";
+        char arg1[8] = "60";
         char *args[3];
         int mode_result;
 
@@ -11625,8 +11625,8 @@ static void test_limiter_race_signal_during_sync_pipe_read(void) {
     assert(wrapper_pid >= 0);
     if (wrapper_pid == 0) {
         struct cpulimit_cfg cfg;
-        char cmd[] = "sleep";
-        char arg1[] = "60";
+        char cmd[8] = "sleep";
+        char arg1[8] = "60";
         char *args[3];
         int mode_result;
 
@@ -20423,7 +20423,7 @@ static void test_watch_mode_exits_promptly_on_signal(void) {
  */
 static void command_status_driver_child(int write_fd, int limit_status) {
     struct cpulimit_cfg cfg;
-    char cmd[] = "true";
+    char cmd[8] = "true";
     char *args[2];
     int rc;
     int err_fd;
