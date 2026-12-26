@@ -218,7 +218,8 @@ static pid_t select_preferred_candidate(const pid_t *candidates, size_t count) {
  * PID; a controllable match is preferred and a vanished winner falls back.
  *
  * @note Scans every process; prefer find_process_by_pid() when the PID is
- *       known. A failed close is reported but does not discard the result.
+ *       known. A failed close is not reported and does not discard a
+ *       completed scan.
  */
 pid_t find_process_by_name(const char *process_name) {
     pid_t pid = 0;
