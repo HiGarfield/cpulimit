@@ -16,7 +16,7 @@ Pick **one** of the four methods below.
 
 ### 1. Prebuilt binary
 
-Download the archive for your platform from
+Download the binary for your platform from
 [Releases](https://github.com/HiGarfield/cpulimit/releases/latest), then:
 
   ```sh
@@ -251,7 +251,7 @@ Use the method matching the one you installed with.
 
 ### Run tests
 
-Run the CMake unit suite from the project build directory:
+Run the CMake unit suite from the repository root:
 
 ```sh
 ctest --test-dir build --output-on-failure
