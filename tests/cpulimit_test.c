@@ -3605,7 +3605,7 @@ static void test_process_iterator_hard_read_error(void) {
     exit_code = WEXITSTATUS(status);
     assert(exit_code == EXIT_SUCCESS);
     assert_hit = strstr(capture, "read /proc stat:");
-    assert(assert_hit == NULL);
+    assert(assert_hit != NULL);
     free(capture);
 }
 
@@ -3685,6 +3685,19 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
             _exit(EXIT_FAILURE);
         }
 
+        /* A completed read ends the failure streak, so the next one prints. */
+        assert_rc = init_process_iterator(&iter, &filter);
+        if (assert_rc != 0) {
+            _exit(EXIT_FAILURE);
+        }
+        errno = 0;
+        ret = get_next_process(&iter, proc);
+        close_ret = close_process_iterator(&iter);
+        (void)close_ret;
+        if (ret != 0) {
+            _exit(EXIT_FAILURE);
+        }
+
         assert_rc = init_process_iterator(&iter, &filter);
         if (assert_rc != 0) {
             _exit(EXIT_FAILURE);
@@ -3735,7 +3748,7 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         walk = strstr(walk + 1, "readdir /proc");
     }
     free(capture);
-    assert(report_count == 0);
+    assert(report_count == 2);
 }
 #endif
 
