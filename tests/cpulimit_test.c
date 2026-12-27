@@ -22471,6 +22471,38 @@ static void test_process_set_start_time_matches_scales_tolerance(void) {
 }
 
 /**
+ * @brief Non-finite start-time readings must never compare equal
+ *
+ * @note The tolerance calculation scaled to infinity for an infinite input,
+ *       so start_time_matches(INFINITY, 1000.0) and even NaN-free comparisons
+ *       against finite readings reported equal. An unreadable or corrupt
+ *       reading must never authorize PID-reuse checks.
+ */
+static void test_process_set_start_time_matches_rejects_nonfinite(void) {
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    double inf_value = 1.0 / zero;
+    int finite_vs_inf, inf_vs_finite, finite_vs_neg_inf;
+    int inf_vs_neg_inf, nan_same, nan_finite, inf_same;
+
+    finite_vs_inf = start_time_matches(1000.0, inf_value);
+    inf_vs_finite = start_time_matches(inf_value, 1000.0);
+    finite_vs_neg_inf = start_time_matches(1000.0, -inf_value);
+    inf_vs_neg_inf = start_time_matches(inf_value, -inf_value);
+    nan_same = start_time_matches(nan_value, nan_value);
+    nan_finite = start_time_matches(nan_value, 1000.0);
+    inf_same = start_time_matches(inf_value, inf_value);
+
+    assert(finite_vs_inf == 0);
+    assert(inf_vs_finite == 0);
+    assert(finite_vs_neg_inf == 0);
+    assert(inf_vs_neg_inf == 0);
+    assert(nan_same == 0);
+    assert(nan_finite == 0);
+    assert(inf_same == 0);
+}
+
+/**
  * @brief init_process_set() must return -1 (not exit) when a build step
  *        fails
  *
@@ -23322,6 +23354,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_process_set_reports_replaced_target);
     RUN_TEST(test_limit_process_prefers_replacement_over_scan_failure);
     RUN_TEST(test_process_set_start_time_matches_scales_tolerance);
+    RUN_TEST(test_process_set_start_time_matches_rejects_nonfinite);
     RUN_TEST(test_process_set_resume_silent_when_pid_gone);
     RUN_TEST(test_process_set_init_fails_cleanly_on_scan_error);
     RUN_TEST(test_process_set_reports_incomplete_scan);

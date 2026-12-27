@@ -86,12 +86,16 @@ void report_process_read_error(int result, const char *context) {
  *
  * @note Shared by PID-reuse checks so both use one definition of "same
  *       process". Callers must handle UNKNOWN_START_TIME themselves.
+ *       Non-finite readings (NaN or infinity) never match.
  */
 int start_time_matches(double a, double b) {
-    double diff = a - b;
-    double scale = a < 0.0 ? -a : a;
-    double other = b < 0.0 ? -b : b;
-    double tol;
+    double diff, scale, other, tol;
+    if (!(a >= -DBL_MAX && a <= DBL_MAX) || !(b >= -DBL_MAX && b <= DBL_MAX)) {
+        return 0;
+    }
+    diff = a - b;
+    scale = a < 0.0 ? -a : a;
+    other = b < 0.0 ? -b : b;
     if (other > scale) {
         scale = other;
     }

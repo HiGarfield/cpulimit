@@ -373,6 +373,7 @@ void report_process_read_error(int result, const char *context);
  *
  * @note Shared by PID-reuse checks so both use one definition of "same
  *       process". Callers must handle UNKNOWN_START_TIME themselves.
+ *       Non-finite readings (NaN or infinity) never match.
  */
 int start_time_matches(double a, double b);
 
