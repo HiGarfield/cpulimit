@@ -135,11 +135,12 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @param pid PID to query.
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
- * @note Used to confirm a PID still names the same process. A hard scan
- *       error and a failed iterator close are non-fatal probe failures:
- *       they yield UNKNOWN_START_TIME and are reported only in verbose mode.
- *       A failed close also invalidates any reading already taken. PID 1 and
- *       invalid non-positive PIDs always yield UNKNOWN_START_TIME.
+ * @note Used to confirm a PID still names the same process. Allocation,
+ *       iterator setup, hard scan and close failures are non-fatal probe
+ *       failures: they yield UNKNOWN_START_TIME and are reported only in
+ *       verbose mode. A failed close also invalidates any reading already
+ *       taken. PID 1 and invalid non-positive PIDs always yield
+ *       UNKNOWN_START_TIME.
  */
 double get_process_start_time(pid_t pid) {
     struct process_iterator iter;
@@ -163,6 +164,9 @@ double get_process_start_time(pid_t pid) {
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
     if (init_process_iterator(&iter, &filter) != 0) {
+        if (verbose_diagnostics_enabled()) {
+            fprintf(stderr, "Failed to initialize process iterator\n");
+        }
         free(proc);
         return UNKNOWN_START_TIME;
     }

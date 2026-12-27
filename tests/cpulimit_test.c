@@ -26702,6 +26702,84 @@ static void test_exec_child_rejects_missing_command(void) {
     assert(hit != NULL);
 }
 
+/**
+ * @brief Start-time setup failures are reported only in verbose mode
+ *
+ * @note A failed iterator setup in get_process_start_time() is a non-fatal
+ *       probe failure that yields UNKNOWN_START_TIME. Non-verbose runs must
+ *       stay silent; verbose runs report every repeated failure.
+ */
+static void
+test_get_process_start_time_reports_init_error_only_in_verbose(void) {
+    int err_pipe[2], status, assert_rc, exited, exit_code;
+    int report_count = 0;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        double start;
+        int dup_result, ok = 1, pass;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            seam_init_fails = 1;
+            start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+            ok = ok && start_time_matches(start, UNKNOWN_START_TIME);
+            start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+            ok = ok && start_time_matches(start, UNKNOWN_START_TIME);
+        }
+        seam_reset();
+        close(STDERR_FILENO);
+        _exit(ok ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    for (walk = strstr(capture, "Failed to initialize process iterator");
+         walk != NULL;
+         walk = strstr(walk + 1, "Failed to initialize process iterator")) {
+        report_count++;
+    }
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(report_count == 2);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -26728,6 +26806,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
     RUN_TEST(test_limiter_command_mode_rejects_missing_command);
     RUN_TEST(test_exec_child_rejects_missing_command);
+    RUN_TEST(test_get_process_start_time_reports_init_error_only_in_verbose);
 }
 
 /**
