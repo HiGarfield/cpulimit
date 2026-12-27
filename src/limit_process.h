@@ -99,6 +99,8 @@ extern "C" {
  *
  * @note Blocks until the target terminates or is_quit_flag_set() is true,
  *       and resumes suspended members before returning where possible.
+ *       A cpu_limit that is non-finite, non-positive or above N_CPU is
+ *       clamped into the valid range.
  */
 int limit_process(pid_t pid, double cpu_limit, int include_children,
                   int verbose, double expected_start_time);

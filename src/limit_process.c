@@ -176,7 +176,11 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     }
 
     set_verbose_diagnostics(verbose);
-    cpu_limit = CLAMP(cpu_limit, WORK_RATIO_EPSILON, ncpu);
+    if (!(cpu_limit > WORK_RATIO_EPSILON)) {
+        cpu_limit = WORK_RATIO_EPSILON;
+    } else if (cpu_limit > (double)ncpu) {
+        cpu_limit = (double)ncpu;
+    }
     work_ratio = cpu_limit / ncpu;
 
     /* Raise cpulimit's own priority so it stays responsive under load. */

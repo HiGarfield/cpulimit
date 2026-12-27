@@ -26949,6 +26949,45 @@ test_get_process_start_time_reports_init_error_only_in_verbose(void) {
     assert(report_count == 2);
 }
 
+/**
+ * @brief A NaN CPU limit must be clamped instead of skipping every sleep
+ *
+ * @note CLAMP() passes NaN through unchanged because all comparisons with it
+ *       are false. The NaN then corrupted both quanta into zero timespecs,
+ *       skipped the work and sleep phases, and spun the control loop without
+ *       pacing. Clamping a non-finite limit to the valid range restores the
+ *       normal sleep phases.
+ */
+static void test_limit_process_rejects_nan_cpu_limit(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    int status, sleep_calls;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->cpu_time = 0.0;
+    frame->start_time = 10.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_push_frame(frame, 1);
+    seam_push_frame(NULL, 0);
+    seam_active = 1;
+    seam_start_time_default = 10.0;
+    status = limit_process((pid_t)SEAM_TARGET_PID, nan_value, 0, 0,
+                           UNKNOWN_START_TIME);
+    sleep_calls = seam_sleep_calls;
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(status == LIMIT_PROCESS_OK);
+    assert(sleep_calls > 0);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -26977,6 +27016,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_limiter_command_mode_rejects_missing_command);
     RUN_TEST(test_exec_child_rejects_missing_command);
     RUN_TEST(test_get_process_start_time_reports_init_error_only_in_verbose);
+    RUN_TEST(test_limit_process_rejects_nan_cpu_limit);
 }
 
 /**
