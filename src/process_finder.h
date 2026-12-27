@@ -53,8 +53,8 @@ pid_t find_process_by_pid(pid_t pid);
  * PID; a controllable match is preferred and a vanished winner falls back.
  *
  * @note Scans every process; prefer find_process_by_pid() when the PID is
- *       known. A failed close is not reported and does not discard a
- *       completed scan.
+ *       known. A failed close is reported once per streak and does not
+ *       discard a completed scan.
  */
 pid_t find_process_by_name(const char *process_name);
 

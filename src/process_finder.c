@@ -30,8 +30,41 @@
 
 #include <errno.h>
 #include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/**
+ * @brief Retained diagnostic key for each independent finder lookup.
+ */
+static const char *find_diagnostic = NULL;
+static const char *verify_diagnostic = NULL;
+static const char *init_name_diagnostic = NULL;
+
+/**
+ * @brief Print one finder diagnostic per consecutive failure streak.
+ *
+ * @param slot Retained key of the lookup that failed.
+ * @param key Identity of the current failure.
+ * @param message Diagnostic line to print when the streak starts.
+ */
+static void report_finder_diagnostic(const char **slot, const char *key,
+                                     const char *message) {
+    if (*slot != NULL && strcmp(*slot, key) == 0) {
+        return;
+    }
+    *slot = key;
+    fprintf(stderr, "%s\n", message);
+}
+
+/**
+ * @brief End a finder lookup's consecutive diagnostic streak.
+ *
+ * @param slot Retained key to clear.
+ */
+static void clear_finder_diagnostic(const char **slot) {
+    *slot = NULL;
+}
 
 /**
  * @def PROC_FINDER_INITIAL_CANDIDATES
@@ -138,8 +171,12 @@ int process_name_has_non_init_match(const char *process_name) {
     free(proc);
     /* A failed close is not a completed scan. */
     if (close_process_iterator(&iter) != 0) {
+        report_finder_diagnostic(&init_name_diagnostic,
+                                 "Failed to close process iterator",
+                                 "Failed to close process iterator");
         return -1;
     }
+    clear_finder_diagnostic(&init_name_diagnostic);
     if (scan_rc == PROCESS_ITER_ERROR) {
         return -1;
     }
@@ -218,8 +255,8 @@ static pid_t select_preferred_candidate(const pid_t *candidates, size_t count) {
  * PID; a controllable match is preferred and a vanished winner falls back.
  *
  * @note Scans every process; prefer find_process_by_pid() when the PID is
- *       known. A failed close is not reported and does not discard a
- *       completed scan.
+ *       known. A failed close is reported once per streak and does not
+ *       discard a completed scan.
  */
 pid_t find_process_by_name(const char *process_name) {
     pid_t pid = 0;
@@ -231,6 +268,7 @@ pid_t find_process_by_name(const char *process_name) {
     size_t candidates_cap = 0;
     size_t i;
     int scan_rc = 0;
+    int close_rc;
     struct process_iterator iter;
     struct process_filter filter;
     struct process *proc;
@@ -249,6 +287,9 @@ pid_t find_process_by_name(const char *process_name) {
     }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
+        report_finder_diagnostic(&find_diagnostic,
+                                 "Memory allocation failed for the process",
+                                 "Memory allocation failed for the process");
         return 0;
     }
 
@@ -256,6 +297,9 @@ pid_t find_process_by_name(const char *process_name) {
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
+        report_finder_diagnostic(&find_diagnostic,
+                                 "Failed to initialize process iterator",
+                                 "Failed to initialize process iterator");
         free(proc);
         return 0;
     }
@@ -279,16 +323,36 @@ pid_t find_process_by_name(const char *process_name) {
                 /* Doubling wrapped or the byte count overflows. */
                 if (new_cap < candidates_cap ||
                     new_cap > size_max / sizeof(*candidates)) {
+                    if (find_diagnostic == NULL ||
+                        strcmp(find_diagnostic, "too many processes") != 0) {
+                        find_diagnostic = "too many processes";
+                        fprintf(stderr, "Too many processes named '%s'\n",
+                                process_cmp_name);
+                    }
                     free(candidates);
                     free(proc);
-                    (void)close_process_iterator(&iter);
+                    if (close_process_iterator(&iter) != 0) {
+                        report_finder_diagnostic(
+                            &find_diagnostic,
+                            "Failed to close process iterator",
+                            "Failed to close process iterator");
+                    }
                     return 0;
                 }
                 grown = (pid_t *)realloc(candidates, new_cap * sizeof(*grown));
                 if (grown == NULL) {
+                    report_finder_diagnostic(
+                        &find_diagnostic,
+                        "Memory allocation failed for the candidates",
+                        "Memory allocation failed for the candidates");
                     free(candidates);
                     free(proc);
-                    (void)close_process_iterator(&iter);
+                    if (close_process_iterator(&iter) != 0) {
+                        report_finder_diagnostic(
+                            &find_diagnostic,
+                            "Failed to close process iterator",
+                            "Failed to close process iterator");
+                    }
                     return 0;
                 }
                 candidates = grown;
@@ -298,8 +362,15 @@ pid_t find_process_by_name(const char *process_name) {
         }
     }
     free(proc);
-    /* A failed close does not discard a completed scan. */
-    (void)close_process_iterator(&iter);
+    /* A failed close is reported but does not discard a completed scan. */
+    close_rc = close_process_iterator(&iter);
+    if (close_rc != 0) {
+        report_finder_diagnostic(&find_diagnostic,
+                                 "Failed to close process iterator",
+                                 "Failed to close process iterator");
+    } else {
+        clear_finder_diagnostic(&find_diagnostic);
+    }
     /* Discard a partial scan: candidates holds only a prefix of the table. */
     if (scan_rc == PROCESS_ITER_ERROR) {
         free(candidates);
@@ -398,6 +469,9 @@ int process_has_other_name(pid_t pid, const char *process_name,
     }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
+        report_finder_diagnostic(&verify_diagnostic,
+                                 "Memory allocation failed for the process",
+                                 "Memory allocation failed for the process");
         return -1;
     }
     /* A single-PID filter reads just one process entry. */
@@ -405,6 +479,9 @@ int process_has_other_name(pid_t pid, const char *process_name,
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
+        report_finder_diagnostic(&verify_diagnostic,
+                                 "Failed to initialize process iterator",
+                                 "Failed to initialize process iterator");
         free(proc);
         return -1;
     }
@@ -420,11 +497,23 @@ int process_has_other_name(pid_t pid, const char *process_name,
     }
     free(proc);
     close_rc = close_process_iterator(&iter);
+    if (close_rc != 0) {
+        report_finder_diagnostic(&verify_diagnostic,
+                                 "Failed to close process iterator",
+                                 "Failed to close process iterator");
+    }
     if (scan_rc == PROCESS_ITER_ERROR) {
+        report_finder_diagnostic(&verify_diagnostic,
+                                 "Failed to read process name for verification",
+                                 "Failed to read process name for "
+                                 "verification");
         return -1;
     }
     /* No matching entry means the PID vanished: the name is unverified. */
     if (scan_rc != 0) {
+        if (close_rc == 0) {
+            clear_finder_diagnostic(&verify_diagnostic);
+        }
         return -1;
     }
     if (close_rc != 0) {
@@ -433,5 +522,6 @@ int process_has_other_name(pid_t pid, const char *process_name,
         }
         return other_name ? 1 : -1;
     }
+    clear_finder_diagnostic(&verify_diagnostic);
     return other_name;
 }

@@ -24360,7 +24360,7 @@ static void test_find_by_name_streak_clears_after_partial_scan(void) {
         report_count++;
         walk = strstr(walk + 1, "Failed to initialize process iterator");
     }
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
@@ -24442,7 +24442,7 @@ static void test_find_by_name_reports_init_error_once_per_streak(void) {
         report_count++;
         walk = strstr(walk + 1, "Failed to initialize process iterator");
     }
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
@@ -24527,8 +24527,8 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
         close_count++;
         walk = strstr(walk + 1, "Failed to close process iterator");
     }
-    assert(init_count == 0);
-    assert(close_count == 0);
+    assert(init_count == 1);
+    assert(close_count == 1);
     free(capture);
 }
 
@@ -24698,6 +24698,11 @@ static void test_process_has_other_name_close_streak_clears(void) {
         frame[0].ppid = 1;
         strcpy(frame[0].command, "busy");
 
+        /* Start from a clean verification streak in this child. */
+        seam_reset();
+        seam_active = 1;
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+
         /* Seed a different diagnostic so the first close failure prints. */
         seam_reset();
         seam_active = 1;
@@ -24757,7 +24762,7 @@ static void test_process_has_other_name_close_streak_clears(void) {
         walk = strstr(walk + 1, "Failed to close process iterator");
     }
     free(capture);
-    assert(report_count == 0);
+    assert(report_count == 2);
 }
 
 /**
@@ -24810,6 +24815,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         free(frame);
 
         seam_active = 1;
+        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
         seam_repeat_last = 1;
         seam_single_pid_scan_fails = 1;
         for (round = 0; round < 3; round++) {
@@ -24854,7 +24860,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         walk = strstr(walk + 1, "Failed to read process name for verification");
     }
     free(capture);
-    assert(report_count == 0);
+    assert(report_count == 1);
 }
 
 /**
