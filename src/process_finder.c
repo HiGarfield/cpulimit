@@ -130,6 +130,7 @@ int process_name_has_non_init_match(const char *process_name) {
     struct process *proc;
     int found = 0;
     int scan_rc = 0;
+    int close_rc;
 
     if (process_name == NULL || process_name[0] == '\0') {
         return -1;
@@ -139,12 +140,14 @@ int process_name_has_non_init_match(const char *process_name) {
     }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
+        report_finder_diagnostic("Memory allocation failed for the process");
         return -1;
     }
     filter.pid = 0;
     filter.include_children = 0;
     filter.read_cmd = 1;
     if (init_process_iterator(&iter, &filter) != 0) {
+        report_finder_diagnostic("Failed to initialize process iterator");
         free(proc);
         return -1;
     }
@@ -157,11 +160,15 @@ int process_name_has_non_init_match(const char *process_name) {
     }
     free(proc);
     /* A failed close is not a completed scan. */
-    if (close_process_iterator(&iter) != 0) {
+    close_rc = close_process_iterator(&iter);
+    if (close_rc != 0) {
         report_finder_diagnostic("Failed to close process iterator");
-        return -1;
     }
     if (scan_rc == PROCESS_ITER_ERROR) {
+        report_finder_diagnostic("Failed to read process name for init check");
+        return -1;
+    }
+    if (close_rc != 0) {
         return -1;
     }
     return found;
@@ -341,6 +348,7 @@ pid_t find_process_by_name(const char *process_name) {
     }
     /* Discard a partial scan: candidates holds only a prefix of the table. */
     if (scan_rc == PROCESS_ITER_ERROR) {
+        report_finder_diagnostic("Failed to read process name");
         free(candidates);
         return 0;
     }

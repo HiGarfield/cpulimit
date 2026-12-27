@@ -53,8 +53,8 @@ pid_t find_process_by_pid(pid_t pid);
  * PID; a controllable match is preferred and a vanished winner falls back.
  *
  * @note Scans every process; prefer find_process_by_pid() when the PID is
- *       known. A failed close is reported only in verbose mode and does not
- *       discard a completed scan.
+ *       known. Allocation, setup, scan and close failures are reported only
+ *       in verbose mode; a failed close does not discard a completed scan.
  */
 pid_t find_process_by_name(const char *process_name);
 
@@ -83,7 +83,8 @@ int process_name_matches_cmd(const char *process_name, const char *command,
  *         proves none does, -1 when the answer cannot be established.
  *
  * @note Only a completed scan closed cleanly may answer 0, because cli.c
- *       refuses the name on that value.
+ *       refuses the name on that value. Allocation, setup, scan and close
+ *       failures are reported only in verbose mode.
  */
 int process_name_has_non_init_match(const char *process_name);
 

@@ -25184,6 +25184,102 @@ static void test_multi_process_busy_fork_failure_is_scoped(void) {
 }
 
 /**
+ * @brief Finder lookup failures are reported only in verbose mode
+ *
+ * @note A failed allocation, iterator setup, hard scan or close during name
+ *       lookup and init-name lookup is non-fatal, so non-verbose runs must
+ *       stay silent while verbose runs report every occurrence. The child
+ *       repeats the same sequence with verbose off and on; only the verbose
+ *       pass's failures may appear in the capture.
+ */
+static void test_finder_lookup_failures_reported_only_in_verbose(void) {
+    int err_pipe[2], status, assert_rc, exited, exit_code;
+    int init_count = 0, scan_count = 0, lookup_count = 0;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, pass;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            (void)find_process_by_name("busy");
+            seam_next_process_fails = 1;
+            (void)find_process_by_name("busy");
+            seam_next_process_fails = 0;
+            seam_reset();
+            seam_active = 1;
+            seam_init_fails = 1;
+            (void)process_name_has_non_init_match("busy");
+            seam_init_fails = 0;
+            seam_next_process_fails = 1;
+            (void)process_name_has_non_init_match("busy");
+            seam_reset();
+        }
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    for (walk = strstr(capture, "Failed to initialize process iterator");
+         walk != NULL;
+         walk = strstr(walk + 1, "Failed to initialize process iterator")) {
+        init_count++;
+    }
+    for (walk = strstr(capture, "Failed to read process name for init check");
+         walk != NULL;
+         walk =
+             strstr(walk + 1, "Failed to read process name for init check")) {
+        scan_count++;
+    }
+    for (walk = strstr(capture, "Failed to read process name\n"); walk != NULL;
+         walk = strstr(walk + 1, "Failed to read process name\n")) {
+        lookup_count++;
+    }
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(init_count == 1);
+    assert(scan_count == 1);
+    assert(lookup_count == 1);
+}
+
+/**
  * @brief Run the PROCESS_FINDER MODULE TESTS tests
  *
  * @note Grouped in a helper rather than inlined in main(), which then
@@ -25246,6 +25342,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_has_other_name_close_error_only_in_verbose);
     RUN_TEST(test_finder_verification_diagnostics_only_in_verbose);
     RUN_TEST(test_find_by_name_diagnostics_only_in_verbose);
+    RUN_TEST(test_finder_lookup_failures_reported_only_in_verbose);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
     RUN_TEST(test_process_finder_find_by_name);
