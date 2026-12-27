@@ -22479,9 +22479,9 @@ static void test_process_set_start_time_matches_scales_tolerance(void) {
  *       reading must never authorize PID-reuse checks.
  */
 static void test_process_set_start_time_matches_rejects_nonfinite(void) {
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
-    double inf_value = 1.0 / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
+    double inf_value = 1.0 / zero_den;
     int finite_vs_inf, inf_vs_finite, finite_vs_neg_inf;
     int inf_vs_neg_inf, nan_same, nan_finite, inf_same;
 
@@ -26626,9 +26626,7 @@ static void test_limiter_pid_or_exe_mode_rejects_invalid_exe_name(void) {
             _exit(2);
         }
         long_name = (char *)malloc((size_t)CMD_BUFF_SIZE + 1);
-        if (long_name == NULL) {
-            _exit(EXIT_FAILURE);
-        }
+        assert(long_name != NULL);
         for (idx = 0; idx < (size_t)CMD_BUFF_SIZE; idx++) {
             long_name[idx] = 'x';
         }
@@ -26804,12 +26802,12 @@ static void test_limiter_command_mode_rejects_missing_command(void) {
  */
 static void test_exec_child_rejects_missing_command(void) {
     int sync_pipe[2], err_pipe[2], status, assert_rc;
-    int dup_result, exited, exit_code;
+    int exited, exit_code;
     pid_t child, waited;
     char ready;
     char capture[128];
     size_t total = 0;
-    ssize_t sync_read, n_read;
+    ssize_t sync_read;
     struct cpulimit_cfg cfg;
     const char *hit;
 
@@ -26828,6 +26826,8 @@ static void test_exec_child_rejects_missing_command(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
+        int dup_result;
+
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
         if (dup_result < 0) {
@@ -26847,7 +26847,7 @@ static void test_exec_child_rejects_missing_command(void) {
     alarm(0);
     close(sync_pipe[0]);
     while (total < sizeof(capture) - 1) {
-        n_read =
+        ssize_t n_read =
             read(err_pipe[0], capture + total, sizeof(capture) - 1 - total);
         if (n_read < 0 && errno == EINTR) {
             continue;
@@ -26894,7 +26894,6 @@ test_get_process_start_time_reports_init_error_only_in_verbose(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        double start;
         int dup_result, ok = 1, pass;
 
         close(err_pipe[0]);
@@ -26904,6 +26903,8 @@ test_get_process_start_time_reports_init_error_only_in_verbose(void) {
         }
         close(err_pipe[1]);
         for (pass = 0; pass < 2; pass++) {
+            double start;
+
             set_verbose_diagnostics(pass);
             seam_reset();
             seam_active = 1;
@@ -26960,8 +26961,8 @@ test_get_process_start_time_reports_init_error_only_in_verbose(void) {
  */
 static void test_limit_process_rejects_nan_cpu_limit(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     int status, sleep_calls;
 
     assert(frame != NULL);
