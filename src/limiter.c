@@ -30,6 +30,7 @@
 #include "cli.h"
 #include "exec_sync.h"
 #include "limit_process.h"
+#include "path_util.h"
 #include "process_finder.h"
 #include "process_iterator.h"
 #include "process_set.h"
@@ -322,13 +323,32 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
         return EXIT_FAILURE;
     }
     set_verbose_diagnostics(cfg->verbose);
+    pid_mode = cfg->target_pid > 0;
     if (cfg->target_pid < 0 ||
         (cfg->target_pid == 0 &&
          (cfg->exe_name == NULL || cfg->exe_name[0] == '\0'))) {
         fprintf(stderr, "Error: no target process specified\n");
         return EXIT_FAILURE;
     }
-    pid_mode = cfg->target_pid > 0;
+    if (!pid_mode) {
+        const char *cmp_name;
+        size_t cmp_len;
+
+        if (get_file_basename(cfg->exe_name)[0] == '\0') {
+            fprintf(stderr, "Error: invalid match name '%s'\n", cfg->exe_name);
+            return EXIT_FAILURE;
+        }
+        cmp_name = cfg->exe_name[0] == '/' ? cfg->exe_name
+                                           : get_file_basename(cfg->exe_name);
+        cmp_len = strlen(cmp_name);
+        if (cmp_len >= (size_t)CMD_BUFF_SIZE) {
+            fprintf(
+                stderr,
+                "Error: invalid match name: comparison name is too long (limit %d characters)\n",
+                (int)CMD_BUFF_SIZE - 1);
+            return EXIT_FAILURE;
+        }
+    }
     lazy_mode = cfg->lazy_mode || pid_mode;
 
     /* Non-lazy mode keeps re-resolving the target for as long as it runs. */

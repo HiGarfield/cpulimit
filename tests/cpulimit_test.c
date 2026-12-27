@@ -26543,6 +26543,105 @@ static void test_limiter_pid_or_exe_mode_rejects_missing_target(void) {
 }
 
 /**
+ * @brief Invalid executable match names must fail before watching
+ *
+ * @note A configuration with an empty basename (such as "/" or "dir/") can
+ *       never match any process, and a comparison name longer than the
+ *       command buffer can never match a stored argv[0]. Non-lazy mode used
+ *       to sleep and retry forever for such configurations, while the CLI
+ *       already rejected them. They must fail immediately with a diagnostic.
+ */
+static void test_limiter_pid_or_exe_mode_rejects_invalid_exe_name(void) {
+    int err_pipe[2], status, assert_rc, exited, exit_code;
+    int name_count = 0, long_count = 0;
+    pid_t pid, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        struct cpulimit_cfg cfg;
+        char *long_name;
+        int dup_result, mode_result;
+        size_t idx;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        close(STDOUT_FILENO);
+        alarm(2);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.cpu_limit = 0.5;
+        cfg.exe_name = "/";
+        mode_result = run_pid_or_exe_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(1);
+        }
+        cfg.exe_name = "dir/";
+        mode_result = run_pid_or_exe_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(2);
+        }
+        long_name = (char *)malloc((size_t)CMD_BUFF_SIZE + 1);
+        if (long_name == NULL) {
+            _exit(EXIT_FAILURE);
+        }
+        for (idx = 0; idx < (size_t)CMD_BUFF_SIZE; idx++) {
+            long_name[idx] = 'x';
+        }
+        long_name[CMD_BUFF_SIZE] = '\0';
+        cfg.exe_name = long_name;
+        mode_result = run_pid_or_exe_mode(&cfg);
+        free(long_name);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    for (walk = strstr(capture, "Error: invalid match name"); walk != NULL;
+         walk = strstr(walk + 1, "Error: invalid match name")) {
+        name_count++;
+    }
+    for (walk = strstr(capture, "comparison name is too long"); walk != NULL;
+         walk = strstr(walk + 1, "comparison name is too long")) {
+        long_count++;
+    }
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(name_count == 3);
+    assert(long_count == 1);
+}
+
+/**
  * @brief wait_for_child_exec() must reject a negative descriptor promptly
  *
  * @note poll() treats a negative descriptor as ignored and returns zero
@@ -26836,6 +26935,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_exec_sync_cleanup_fails_when_kill_unsignallable);
     RUN_TEST(test_exec_sync_rejects_invalid_read_fd);
     RUN_TEST(test_limiter_pid_or_exe_mode_rejects_missing_target);
+    RUN_TEST(test_limiter_pid_or_exe_mode_rejects_invalid_exe_name);
     RUN_TEST(test_process_has_other_name_rejects_pid_one);
     RUN_TEST(test_get_process_start_time_rejects_pid_one);
     RUN_TEST(test_child_wait_fails_when_stopped_child_unsignallable);

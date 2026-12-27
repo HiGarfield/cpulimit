@@ -57,9 +57,9 @@ int run_command_mode(const struct cpulimit_cfg *cfg);
  * a scan failure after the group is built is retried. cpulimit itself is
  * never a target.
  *
- * @note A PID target always runs in lazy mode, even without -z. A NULL cfg
- *       or a configuration naming no target returns EXIT_FAILURE
- *       immediately.
+ * @note A PID target always runs in lazy mode, even without -z. A NULL cfg,
+ *       a configuration naming no target, or an invalid executable match
+ *       name returns EXIT_FAILURE immediately.
  */
 int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg);
 
