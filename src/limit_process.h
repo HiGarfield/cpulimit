@@ -76,6 +76,16 @@ extern "C" {
 #define LIMIT_PROCESS_NO_TARGET 4
 
 /**
+ * @def LIMIT_PROCESS_CONTROL_FAILED
+ * @brief A resume failed mid-run, so limiting stopped; all are resumed.
+ *
+ * @note A caller that re-resolves its target may retry; command and lazy
+ *       callers end the run because limiting stopped before the target
+ *       terminated.
+ */
+#define LIMIT_PROCESS_CONTROL_FAILED 5
+
+/**
  * @brief Enforce a CPU usage limit on a process or process set.
  *
  * @param pid PID of the target.

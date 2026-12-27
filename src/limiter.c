@@ -131,7 +131,8 @@ int run_command_mode(const struct cpulimit_cfg *cfg) {
         int child_exit_status =
             collect_child_exit_status(child_pid, cfg, forwarded_quit_signal);
         if (limit_status == LIMIT_PROCESS_SCAN_FAILED ||
-            limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
+            limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED ||
+            limit_status == LIMIT_PROCESS_CONTROL_FAILED) {
             fprintf(
                 stderr,
                 "Warning: CPU limiting stopped early for process %ld; the command ran unthrottled from that point and exited with status %d\n",
@@ -271,6 +272,16 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         (*scan_failures)++;
         if (lazy_mode ||
             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
+            *exit_status = EXIT_FAILURE;
+        }
+    } else if (limit_status == LIMIT_PROCESS_CONTROL_FAILED) {
+        if (lazy_mode || cfg->verbose) {
+            fprintf(
+                stderr,
+                "CPU limiting stopped early for PID %ld because a member could not be resumed%s\n",
+                (long)found_pid, lazy_mode ? "" : ", retrying...");
+        }
+        if (lazy_mode) {
             *exit_status = EXIT_FAILURE;
         }
     } else if (limit_status != LIMIT_PROCESS_OK &&

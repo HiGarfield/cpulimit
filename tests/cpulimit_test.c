@@ -14806,6 +14806,86 @@ static void test_limiter_no_target_reports_why_the_lazy_run_failed(void) {
 }
 
 /**
+ * @brief A lazy run stopped by a failed resume must report failure
+ *
+ * @note LIMIT_PROCESS_CONTROL_FAILED ends limiting while the target is still
+ *       running. The lazy run must exit with failure and say why instead of
+ *       treating the early stop as a completed limit.
+ */
+static void test_limiter_lazy_control_failure_reports_error(void) {
+    int err_pipe[2];
+    pid_t driver, waited;
+    int assert_rc;
+    int status = 0, exited, exit_code;
+    size_t total = 0;
+    char *capture;
+    const char *hit;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.target_pid = (pid_t)SEAM_TARGET_PID;
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 1;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result;
+
+        close(err_pipe[0]);
+        seam_reset();
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_process_status = LIMIT_PROCESS_CONTROL_FAILED;
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        seam_active = 0;
+        seam_hook_limit_process = 0;
+        close(STDERR_FILENO);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    hit = strstr(capture, "CPU limiting stopped early for PID");
+    assert(hit != NULL);
+    free(capture);
+}
+
+/**
  * @brief A PID target must be limited in one attempt, never watched
  *
  * @note The option parser sets lazy_mode for -p, but that assignment alone is
@@ -15541,6 +15621,47 @@ static void test_limit_process_unrecorded_stop_undo_failure(void) {
 }
 
 /**
+ * @brief A transient unrecorded-stop undo failure still fails the attempt
+ *
+ * @note When the compensating SIGCONT after a failed suspension record fails
+ *       once, the loop must leave for cleanup. Cleanup then resumes the
+ *       member successfully, but the target is still running and limiting
+ *       stopped early, so the attempt must not report LIMIT_PROCESS_OK.
+ */
+static void test_limit_process_unrecorded_stop_transient_undo_failure(void) {
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    int status;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = (pid_t)SEAM_TARGET_PID;
+    frame[0].ppid = (pid_t)1;
+    frame[0].start_time = 10.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_push_frame(frame, 1);
+    seam_start_time_default = frame[0].start_time;
+    seam_active = 1;
+    seam_list_elem_fail_call = 3;
+    seam_fail_call = 2;
+    seam_fail_span = 1;
+    seam_fail_errno = EPERM;
+    seam_fail_sig = SIGCONT;
+
+    test_mute_output();
+    status =
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
+    test_unmute_output();
+
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+    assert(status == LIMIT_PROCESS_CONTROL_FAILED);
+}
+
+/**
  * @brief A failed work-phase resume must stop the loop before the next stop
  *
  * @note A member left stopped when its work-phase SIGCONT fails must not be
@@ -15586,7 +15707,7 @@ static void test_limit_process_stops_after_failed_work_resume(void) {
     seam_reset();
     free(frame);
 
-    assert(status == LIMIT_PROCESS_OK);
+    assert(status == LIMIT_PROCESS_CONTROL_FAILED);
     assert(stop_count == 1);
 }
 
@@ -21000,6 +21121,18 @@ static void test_command_mode_reports_stranded_run(void) {
 }
 
 /**
+ * @brief Command mode must report an early stop after a failed resume
+ *
+ * @note A mid-run resume failure ends the attempt even when cleanup then
+ *       resumes everyone, so command mode has to warn that the command ran
+ *       unthrottled from that point and fail rather than report success.
+ */
+static void test_command_mode_reports_control_failure(void) {
+    check_command_mode_summary(LIMIT_PROCESS_CONTROL_FAILED, "stopped early",
+                               "could not be applied", "left stopped");
+}
+
+/**
  * @brief Test that the tracked group never contains cpulimit itself
  *
  * @note With --include-children the target may be an ancestor of this very
@@ -22962,6 +23095,7 @@ static void run_process_set_module_tests(void) {
 
     RUN_TEST(test_command_mode_reports_stopped_limiting);
     RUN_TEST(test_command_mode_reports_stranded_run);
+    RUN_TEST(test_command_mode_reports_control_failure);
 
     RUN_TEST(test_clock_error_reaps_child_ignoring_term);
     RUN_TEST(test_stopped_pids_record_does_not_duplicate);
@@ -23010,6 +23144,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_limit_process_deferred_resume_failure);
     RUN_TEST(test_limit_process_deferred_resume_esrch_is_ok);
     RUN_TEST(test_limit_process_unrecorded_stop_undo_failure);
+    RUN_TEST(test_limit_process_unrecorded_stop_transient_undo_failure);
     RUN_TEST(test_limit_process_stops_after_failed_work_resume);
 }
 
@@ -25675,6 +25810,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_non_verbose_scan_error_not_spammed);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
+    RUN_TEST(test_limiter_lazy_control_failure_reports_error);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);
     RUN_TEST(test_limiter_pid_mode_refusal_ends_run);
     RUN_TEST(test_limiter_run_exe_mode_reports_permission_denied);

@@ -166,6 +166,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     int init_status;
     int scan_failed = 0;
     int target_replaced = 0;
+    int control_failed = 0;
     double work_ratio;
     int is_stopped = 0;
 
@@ -318,6 +319,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
                 is_stopped = 0;
                 /* Do not let a later scan erase a member still stopped. */
                 if (work_resume_failed > 0) {
+                    control_failed = 1;
                     break;
                 }
                 /* An empty group ends this attempt. */
@@ -341,6 +343,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
                 is_stopped = 1;
                 /* Do not let a later scan erase an unrecorded suspension. */
                 if (stop_failed > 0) {
+                    control_failed = 1;
                     break;
                 }
                 /* An empty group ends this attempt. */
@@ -391,6 +394,11 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
     /* A replaced target must not be reported as LIMIT_PROCESS_OK. */
     if (target_replaced) {
         return LIMIT_PROCESS_NO_TARGET;
+    }
+
+    /* Limiting failed mid-run even though cleanup resumed everyone. */
+    if (control_failed) {
+        return LIMIT_PROCESS_CONTROL_FAILED;
     }
 
     return LIMIT_PROCESS_OK;
