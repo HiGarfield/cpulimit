@@ -27,9 +27,17 @@
 
 #include <errno.h>
 #include <float.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
+
+/**
+ * @brief Reporting streak state for get_process_start_time() failures.
+ */
+static int start_time_alloc_reported = 0;
+static int start_time_scan_error_reported = 0;
+static int start_time_close_error_reported = 0;
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -115,8 +123,10 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @param pid PID to query.
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
- * @note Used to confirm a PID still names the same process. A failed scan or
- *       iterator close yields UNKNOWN_START_TIME without changing state.
+ * @note Used to confirm a PID still names the same process. A hard scan
+ *       error is reported once per streak and still yields
+ *       UNKNOWN_START_TIME. A failed iterator close is likewise reported once
+ *       per streak and invalidates the reading.
  */
 double get_process_start_time(pid_t pid) {
     struct process_iterator iter;
@@ -130,8 +140,15 @@ double get_process_start_time(pid_t pid) {
     }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
+        if (!start_time_alloc_reported) {
+            fprintf(stderr,
+                    "Memory allocation failed for the process start-time "
+                    "probe\n");
+            start_time_alloc_reported = 1;
+        }
         return UNKNOWN_START_TIME;
     }
+    start_time_alloc_reported = 0;
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
     if (init_process_iterator(&iter, &filter) != 0) {
@@ -146,8 +163,25 @@ double get_process_start_time(pid_t pid) {
         }
         scan_rc = get_next_process(&iter, proc);
     }
+    if (scan_rc == PROCESS_ITER_ERROR) {
+        if (!start_time_scan_error_reported) {
+            fprintf(
+                stderr,
+                "Failed to read start time for PID %ld: process scan error\n",
+                (long)pid);
+            start_time_scan_error_reported = 1;
+        }
+    } else {
+        start_time_scan_error_reported = 0;
+    }
     if (close_process_iterator(&iter) != 0) {
+        if (!start_time_close_error_reported) {
+            fprintf(stderr, "Failed to close process iterator\n");
+            start_time_close_error_reported = 1;
+        }
         result = UNKNOWN_START_TIME;
+    } else {
+        start_time_close_error_reported = 0;
     }
     free(proc);
     return result;

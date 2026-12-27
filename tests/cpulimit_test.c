@@ -14268,7 +14268,7 @@ static void test_get_process_start_time_reports_scan_error(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
@@ -14351,7 +14351,7 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 0);
+    assert(report_count == 2);
     free(capture);
 }
 
