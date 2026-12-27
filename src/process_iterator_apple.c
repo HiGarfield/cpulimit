@@ -37,11 +37,29 @@
 #include <limits.h>
 #include <mach/mach_time.h>
 #include <stddef.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/proc.h>
 #include <sys/sysctl.h>
 #include <sys/types.h>
+
+/**
+ * @brief Non-zero after an iterator setup failure was reported.
+ */
+static int iterator_error_reported = 0;
+
+/**
+ * @brief Report an iterator setup failure once per consecutive streak.
+ *
+ * @param message Diagnostic to print when the streak starts.
+ */
+static void report_iterator_error(const char *message) {
+    if (!iterator_error_reported) {
+        fprintf(stderr, "%s\n", message);
+        iterator_error_reported = 1;
+    }
+}
 
 /**
  * @brief Initialize a process iterator with the given filter.
@@ -67,6 +85,7 @@ int init_process_iterator(struct process_iterator *iter,
     /* A single PID without children needs no snapshot. */
     if (filter->pid != 0 && !filter->include_children) {
         iter->proc_count = 1;
+        iterator_error_reported = 0;
         return 0;
     }
     buffer_size = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
@@ -79,11 +98,14 @@ int init_process_iterator(struct process_iterator *iter,
 
         iter->pid_list = (pid_t *)malloc((size_t)buffer_size);
         if (iter->pid_list == NULL) {
+            report_iterator_error(
+                "Memory allocation failed for the process list");
             break;
         }
 
         bytes = proc_listpids(PROC_ALL_PIDS, 0, iter->pid_list, buffer_size);
         if (bytes <= 0) {
+            report_iterator_error("proc_listpids returned no process list");
             break;
         }
         if (bytes < buffer_size) {
@@ -104,7 +126,7 @@ int init_process_iterator(struct process_iterator *iter,
         close_process_iterator(iter);
         return -1;
     }
-
+    iterator_error_reported = 0;
     return 0;
 }
 
@@ -149,6 +171,7 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
     size_t size, payload_size, argv0_len;
     char *procargs;
     const char *sp, *end, *nul;
+    int read_result;
 
     if (buf == NULL || bufsize == 0) {
         return -1;
@@ -159,7 +182,9 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
     size = sizeof(argmax);
     /* sysctl() reports the bytes written; guard against a short read. */
     if (sysctl(mib_argmax, 2, &argmax, &size, NULL, 0) != 0) {
-        return classify_process_read_error();
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "sysctl(KERN_ARGMAX)");
+        return read_result;
     }
     if (size != sizeof(argmax) || argmax <= 0) {
         return -1;
@@ -174,7 +199,6 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
 
     size = payload_size;
     if (sysctl(mib, 3, procargs, &size, NULL, 0) != 0) {
-        int read_result;
         /*
          * XNU returns EIO when it cannot copy the target's VM map, which
          * happens while a process exits or when its memory is protected.
@@ -186,6 +210,7 @@ static int get_proc_argv0(pid_t pid, char *buf, size_t bufsize,
             return -1;
         }
         read_result = classify_process_read_error();
+        report_process_read_error(read_result, "sysctl(KERN_PROCARGS2)");
         free(procargs);
         return read_result;
     }
@@ -274,6 +299,7 @@ static int get_proc_taskinfo(pid_t pid, struct proc_taskallinfo *task_info) {
     errno = 0;
     bytes = proc_pidinfo(pid, PROC_PIDTASKALLINFO, 0, task_info, info_size);
     if (bytes != info_size) {
+        int read_result;
         /* A positive short read is a process that changed or disappeared. */
         if (bytes > 0) {
             return -1;
@@ -282,7 +308,9 @@ static int get_proc_taskinfo(pid_t pid, struct proc_taskallinfo *task_info) {
         if (errno == 0) {
             errno = EIO;
         }
-        return classify_process_read_error();
+        read_result = classify_process_read_error();
+        report_process_read_error(read_result, "proc_pidinfo");
+        return read_result;
     }
     if (task_info->pbsd.pbi_status == SZOMB) {
         return -1;
@@ -404,6 +432,7 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_result == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
+        clear_process_read_error_streak();
         if (read_result != 0) {
             return -1;
         }
@@ -423,9 +452,11 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
             return PROCESS_ITER_ERROR;
         }
         if (read_result == 0) {
+            clear_process_read_error_streak();
             return 0;
         }
     }
+    clear_process_read_error_streak();
     return -1;
 }
 

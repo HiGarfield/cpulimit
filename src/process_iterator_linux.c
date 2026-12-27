@@ -43,39 +43,10 @@
 #include <unistd.h>
 
 /**
- * @brief Non-zero after a hard /proc read error was reported in this streak.
- */
-static int process_read_error_reported = 0;
-
-/**
  * @brief Context and errno of the last iterator setup error reported.
  */
 static const char *iterator_error_context = NULL;
 static int iterator_error_errno = 0;
-
-/**
- * @brief Report a failed /proc read once per consecutive error streak.
- *
- * @param result Classified read result.
- * @param context Failed operation name for perror().
- */
-static void report_process_read_error(int result, const char *context) {
-    if (result == PROCESS_ITER_ERROR) {
-        if (!process_read_error_reported) {
-            perror(context);
-            process_read_error_reported = 1;
-        }
-    } else {
-        process_read_error_reported = 0;
-    }
-}
-
-/**
- * @brief End the current /proc read-error reporting streak.
- */
-static void clear_process_read_error_streak(void) {
-    process_read_error_reported = 0;
-}
 
 /**
  * @brief Report an iterator setup failure once per consecutive streak.

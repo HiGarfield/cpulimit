@@ -33,8 +33,9 @@
 #include <sys/types.h>
 
 /**
- * @brief Reporting streak state for get_process_start_time() failures.
+ * @brief Reporting streak state for iterator failures.
  */
+static int process_read_error_reported = 0;
 static int start_time_alloc_reported = 0;
 static int start_time_scan_error_reported = 0;
 static int start_time_close_error_reported = 0;
@@ -63,6 +64,33 @@ int classify_process_read_error(void) {
     default:
         return PROCESS_ITER_ERROR;
     }
+}
+
+/**
+ * @brief Report a failed process read once per consecutive error streak.
+ *
+ * @param result Classified read result.
+ * @param context Failed operation name for perror().
+ *
+ * @note A benign classification ends the streak. The caller preserves errno
+ *       until this call so perror() names the failure.
+ */
+void report_process_read_error(int result, const char *context) {
+    if (result == PROCESS_ITER_ERROR) {
+        if (context != NULL && !process_read_error_reported) {
+            perror(context);
+            process_read_error_reported = 1;
+        }
+    } else {
+        process_read_error_reported = 0;
+    }
+}
+
+/**
+ * @brief End the current process read-error reporting streak.
+ */
+void clear_process_read_error_streak(void) {
+    process_read_error_reported = 0;
 }
 
 /**
