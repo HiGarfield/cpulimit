@@ -353,21 +353,16 @@ pid_t getppid_of(pid_t pid);
 int process_matches_filter(pid_t pid, const struct process_filter *filter);
 
 /**
- * @brief Report a failed process read once per consecutive error streak.
+ * @brief Report a failed process read in verbose mode.
  *
  * @param result Classified read result.
  * @param context Failed operation name for perror().
  *
- * @note Repeated hard failures print only the first line until a benign
- *       classification or clear_process_read_error_streak() ends the streak.
- *       The caller preserves errno until this call so perror() names it.
+ * @note A non-verbose run stays silent because a failed scan is handled by
+ *       its caller; a verbose run reports every hard failure. The caller
+ *       preserves errno until this call so perror() names it.
  */
 void report_process_read_error(int result, const char *context);
-
-/**
- * @brief End the current process read-error reporting streak.
- */
-void clear_process_read_error_streak(void);
 
 /**
  * @brief Compare two process start times for approximate equality.
@@ -388,10 +383,10 @@ int start_time_matches(double a, double b);
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
  * @note Used to confirm a PID still names the same process. A hard scan
- *       error and a failed iterator close are each reported once per streak
- *       and yield UNKNOWN_START_TIME; a failed close also invalidates any
- *       reading already taken. PID 1 and invalid non-positive PIDs always
- *       yield UNKNOWN_START_TIME.
+ *       error and a failed iterator close are non-fatal probe failures: they
+ *       yield UNKNOWN_START_TIME and are reported only in verbose mode; a
+ *       failed close also invalidates any reading already taken. PID 1 and
+ *       invalid non-positive PIDs always yield UNKNOWN_START_TIME.
  */
 double get_process_start_time(pid_t pid);
 

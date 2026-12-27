@@ -27,6 +27,7 @@
 
 #include "list.h"
 #include "process_iterator.h"
+#include "util.h"
 
 #include <errno.h>
 #include <signal.h>
@@ -104,6 +105,7 @@ int stopped_pids_resume_departed(struct list *stopped_pids,
     struct list_node *node, *next_node;
     int failed = 0;
 
+    set_verbose_diagnostics(verbose);
     if (stopped_pids == NULL) {
         return 0;
     }

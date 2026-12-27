@@ -31,6 +31,7 @@
 #endif
 
 #include "process_iterator.h"
+#include "util.h"
 
 #include <errno.h>
 #include <libproc.h>
@@ -45,19 +46,16 @@
 #include <sys/types.h>
 
 /**
- * @brief Non-zero after an iterator setup failure was reported.
- */
-static int iterator_error_reported = 0;
-
-/**
- * @brief Report an iterator setup failure once per consecutive streak.
+ * @brief Report an iterator setup failure in verbose mode.
  *
- * @param message Diagnostic to print when the streak starts.
+ * @param message Diagnostic to print.
+ *
+ * @note A failed setup is a handled per-scan condition; non-verbose runs
+ *       stay silent and verbose runs report every occurrence.
  */
 static void report_iterator_error(const char *message) {
-    if (!iterator_error_reported) {
+    if (verbose_diagnostics_enabled()) {
         fprintf(stderr, "%s\n", message);
-        iterator_error_reported = 1;
     }
 }
 
@@ -85,7 +83,6 @@ int init_process_iterator(struct process_iterator *iter,
     /* A single PID without children needs no snapshot. */
     if (filter->pid != 0 && !filter->include_children) {
         iter->proc_count = 1;
-        iterator_error_reported = 0;
         return 0;
     }
     buffer_size = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
@@ -126,7 +123,6 @@ int init_process_iterator(struct process_iterator *iter,
         close_process_iterator(iter);
         return -1;
     }
-    iterator_error_reported = 0;
     return 0;
 }
 
@@ -432,7 +428,6 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_result == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
-        clear_process_read_error_streak();
         if (read_result != 0) {
             return -1;
         }
@@ -452,11 +447,9 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
             return PROCESS_ITER_ERROR;
         }
         if (read_result == 0) {
-            clear_process_read_error_streak();
             return 0;
         }
     }
-    clear_process_read_error_streak();
     return -1;
 }
 

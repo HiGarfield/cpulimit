@@ -133,9 +133,10 @@ descendants.
   (process-table, list or stopped-PID-list allocation, the initial clock read,
   or the initial scan), or a member left stopped that only a manual `kill -CONT`
   recovers may end it. A scan that fails once limiting is under way is a
-  per-attempt failure like any other: it is reported once per streak and then
-  retried. Lazy mode (`-p`, or `-e` with `-z`) MUST exit instead, so this MUST
-  NOT be implemented by making every mode wait.
+  per-attempt failure like any other: it is non-fatal, retried, and stays
+  silent in non-verbose mode (narrated per attempt in verbose mode). Lazy
+  mode (`-p`, or `-e` with `-z`) MUST exit instead, so this MUST NOT be
+  implemented by making every mode wait.
 - Exit codes MUST be documented and meaningful:
   - `0` on success,
   - non-zero on error.
@@ -175,12 +176,34 @@ be altered, simplified, or "modernized" under any circumstances:
   timing values and sampling counts MAY vary with scheduling, but wording,
   stream, ordering, and exit codes for equivalent inputs MUST remain stable.
 - The program MUST fail gracefully with actionable error messages.
-- In non-verbose mode, the same error or diagnostic MUST NOT be printed over
-  and over: a recurring failure of the same kind MUST be reported at most once
-  per consecutive streak, and it MUST be printed again only after the
-  condition has cleared and then recurred. Polling loops MUST NOT flood
-  `stderr` with identical messages on every cycle. Verbose mode MAY report
-  every occurrence.
+- Error output MUST follow the verbosity policy:
+  - A fatal error is an error that prevents cpulimit from fulfilling the
+    requested run: it ends the run with a non-zero status, prevents the run
+    from starting, or leaves a suspended process requiring manual recovery
+    (`kill -CONT`). Examples include invalid command-line input and usage
+    errors, command launch, synchronization or child-reaping failures, an
+    inability to build the initial process group, a failed lazy target
+    resolution, a scan or control failure that ends a lazy run or command
+    mode early, and any member left stopped. Fatal errors MUST be reported
+    to `stderr` with relevant context in both verbose and non-verbose modes.
+  - A non-fatal error is any handled, recoverable condition that does not
+    end the run: a watched target that is absent, uncontrollable, renamed or
+    unverifiable; a failed scan, lookup, start-time probe or iterator close
+    that is retried, skipped or handled by a fallback; a failed signal
+    delivery that does not leave a member stopped; and a diagnostic warning
+    that does not change the exit status. Non-fatal errors MUST NOT produce
+    any `stderr` output in non-verbose mode, not even once per consecutive
+    streak. Polling loops MUST NOT print non-fatal diagnostics in
+    non-verbose mode at all.
+  - Verbose mode (`-v`) MUST report progress, statistics, and non-fatal
+    errors as they occur, including each repeated occurrence. Whether a
+    non-fatal diagnostic is printed MUST depend only on verbosity, not on
+    streak state or occurrence count.
+  - When a non-fatal condition escalates to a fatal outcome, the fatal
+    error path MUST print its diagnostic in both modes even if lower-level
+    details were suppressed.
+  - Every module that emits non-fatal diagnostics MUST use the same
+    verbosity gate so the policy is applied consistently across the code.
 - The program MUST NOT crash on invalid input or recoverable runtime errors.
 - The implementation MUST NOT introduce avoidable races in monitoring or
   signaling; the documented polling limitation for short-lived descendants
@@ -239,7 +262,8 @@ be altered, simplified, or "modernized" under any circumstances:
 - All allocations MUST be checked for failure.
 - Return values MUST be checked whenever they affect correctness, behavior, or
   guarantees.
-- Errors MUST be reported to `stderr` with relevant context.
+- Fatal errors MUST be reported to `stderr` with relevant context; non-fatal
+  errors MUST follow the verbosity policy above.
 - `errno` SHOULD be preserved when required for accurate diagnostics.
 - Fatal errors MUST produce non-zero exit status.
 - Recoverable errors SHOULD be handled gracefully.

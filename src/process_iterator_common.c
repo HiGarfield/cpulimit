@@ -24,6 +24,7 @@
 #endif
 
 #include "process_iterator.h"
+#include "util.h"
 
 #include <errno.h>
 #include <float.h>
@@ -31,14 +32,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/types.h>
-
-/**
- * @brief Reporting streak state for iterator failures.
- */
-static int process_read_error_reported = 0;
-static int start_time_alloc_reported = 0;
-static int start_time_scan_error_reported = 0;
-static int start_time_close_error_reported = 0;
 
 /**
  * @brief Classify a failed errno-backed process-table read on all platforms.
@@ -67,30 +60,21 @@ int classify_process_read_error(void) {
 }
 
 /**
- * @brief Report a failed process read once per consecutive error streak.
+ * @brief Report a failed process read in verbose mode.
  *
  * @param result Classified read result.
  * @param context Failed operation name for perror().
  *
- * @note A benign classification ends the streak. The caller preserves errno
+ * @note A non-verbose run stays silent: the failure is a handled per-scan
+ *       condition, and only the caller's fatal outcome (if any) is printed.
+ *       A verbose run reports every hard failure. The caller preserves errno
  *       until this call so perror() names the failure.
  */
 void report_process_read_error(int result, const char *context) {
-    if (result == PROCESS_ITER_ERROR) {
-        if (context != NULL && !process_read_error_reported) {
-            perror(context);
-            process_read_error_reported = 1;
-        }
-    } else {
-        process_read_error_reported = 0;
+    if (result == PROCESS_ITER_ERROR && context != NULL &&
+        verbose_diagnostics_enabled()) {
+        perror(context);
     }
-}
-
-/**
- * @brief End the current process read-error reporting streak.
- */
-void clear_process_read_error_streak(void) {
-    process_read_error_reported = 0;
 }
 
 /**
@@ -152,9 +136,10 @@ int process_matches_filter(pid_t pid, const struct process_filter *filter) {
  * @return Start time in seconds, or UNKNOWN_START_TIME when unavailable.
  *
  * @note Used to confirm a PID still names the same process. A hard scan
- *       error is reported once per streak and still yields
- *       UNKNOWN_START_TIME. A failed iterator close is likewise reported once
- *       per streak and invalidates the reading.
+ *       error and a failed iterator close are non-fatal probe failures:
+ *       they yield UNKNOWN_START_TIME and are reported only in verbose mode.
+ *       A failed close also invalidates any reading already taken. PID 1 and
+ *       invalid non-positive PIDs always yield UNKNOWN_START_TIME.
  */
 double get_process_start_time(pid_t pid) {
     struct process_iterator iter;
@@ -168,15 +153,13 @@ double get_process_start_time(pid_t pid) {
     }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
-        if (!start_time_alloc_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr,
                     "Memory allocation failed for the process start-time "
                     "probe\n");
-            start_time_alloc_reported = 1;
         }
         return UNKNOWN_START_TIME;
     }
-    start_time_alloc_reported = 0;
     memset(&filter, 0, sizeof(filter));
     filter.pid = pid;
     if (init_process_iterator(&iter, &filter) != 0) {
@@ -192,24 +175,18 @@ double get_process_start_time(pid_t pid) {
         scan_rc = get_next_process(&iter, proc);
     }
     if (scan_rc == PROCESS_ITER_ERROR) {
-        if (!start_time_scan_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(
                 stderr,
                 "Failed to read start time for PID %ld: process scan error\n",
                 (long)pid);
-            start_time_scan_error_reported = 1;
         }
-    } else {
-        start_time_scan_error_reported = 0;
     }
     if (close_process_iterator(&iter) != 0) {
-        if (!start_time_close_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "Failed to close process iterator\n");
-            start_time_close_error_reported = 1;
         }
         result = UNKNOWN_START_TIME;
-    } else {
-        start_time_close_error_reported = 0;
     }
     free(proc);
     return result;

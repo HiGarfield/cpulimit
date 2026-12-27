@@ -175,6 +175,7 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
         return LIMIT_PROCESS_NO_TARGET;
     }
 
+    set_verbose_diagnostics(verbose);
     cpu_limit = CLAMP(cpu_limit, WORK_RATIO_EPSILON, ncpu);
     work_ratio = cpu_limit / ncpu;
 

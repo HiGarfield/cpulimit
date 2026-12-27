@@ -3518,6 +3518,9 @@ static void test_process_iterator_getppid_of(void) {
  * @note The child exhausts its file descriptors so reading /proc/[pid]/stat
  *       fails with EMFILE while the target is still alive. A normal skip
  *       would empty the process set and end limiting as a successful scan.
+ *       The read is silent in non-verbose mode and reported only once the
+ *       diagnostic gate is enabled: the capture must hold one line from the
+ *       verbose repeat, never one from the silent first call.
  */
 static void test_process_iterator_hard_read_error(void) {
     pid_t wrapper_pid, waited;
@@ -3573,12 +3576,26 @@ static void test_process_iterator_hard_read_error(void) {
         }
         memset(&filter, 0, sizeof(filter));
         filter.pid = getpid();
+        set_verbose_diagnostics(0);
         ret = init_process_iterator(&iter, &filter);
         if (ret != 0) {
             free(proc);
             _exit(6);
         }
         ret = get_next_process(&iter, proc);
+        (void)close_process_iterator(&iter);
+        if (ret != PROCESS_ITER_ERROR) {
+            free(proc);
+            _exit(8);
+        }
+        set_verbose_diagnostics(1);
+        ret = init_process_iterator(&iter, &filter);
+        if (ret != 0) {
+            free(proc);
+            _exit(6);
+        }
+        ret = get_next_process(&iter, proc);
+        (void)close_process_iterator(&iter);
         free(proc);
         _exit(ret == PROCESS_ITER_ERROR ? EXIT_SUCCESS : EXIT_FAILURE);
     }
@@ -3606,20 +3623,20 @@ static void test_process_iterator_hard_read_error(void) {
     assert(exit_code == EXIT_SUCCESS);
     assert_hit = strstr(capture, "read /proc stat:");
     assert(assert_hit != NULL);
+    assert_hit = strstr(assert_hit + 1, "read /proc stat:");
+    assert(assert_hit == NULL);
     free(capture);
 }
 
 /**
- * @brief A readdir() failure is reported once per streak with its context
+ * @brief A readdir() failure is reported only in verbose mode
  *
- * @note The Linux iterator returned PROCESS_ITER_ERROR when readdir() failed
- *       but printed nothing, so the cause of the failed scan was lost.
- *       Closing the directory descriptor under the iterator makes readdir()
- *       fail with EBADF; the diagnostic must appear once for a persistent
- *       streak and again after the streak is cleared. Verified by mutation:
- *       removing the report leaves stderr empty.
+ * @note The Linux iterator returns PROCESS_ITER_ERROR when readdir() fails
+ *       and reports its context only when verbose diagnostics are enabled.
+ *       Non-verbose runs stay silent even across repeated failures; verbose
+ *       runs report every occurrence without streak suppression.
  */
-static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
+static void test_process_iterator_readdir_error_reported_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
     pid_t child, waited;
     size_t total = 0;
@@ -3636,7 +3653,7 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         struct process_iterator iter;
         struct process_filter filter;
         struct process *proc;
-        int dup_result, ret, close_ret;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -3653,67 +3670,29 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         filter.include_children = 0;
         filter.read_cmd = 0;
 
-        assert_rc = init_process_iterator(&iter, &filter);
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
+        for (pass = 0; pass < 2; pass++) {
+            int repeat;
+            set_verbose_diagnostics(pass);
+            for (repeat = 0; repeat < 2; repeat++) {
+                int ret, close_ret;
+                assert_rc = init_process_iterator(&iter, &filter);
+                if (assert_rc != 0) {
+                    _exit(EXIT_FAILURE);
+                }
+                assert_rc = close(dirfd(iter.proc_dir));
+                if (assert_rc != 0) {
+                    _exit(EXIT_FAILURE);
+                }
+                errno = 0;
+                ret = get_next_process(&iter, proc);
+                close_ret = close_process_iterator(&iter);
+                (void)close_ret;
+                if (ret != PROCESS_ITER_ERROR) {
+                    _exit(EXIT_FAILURE);
+                }
+            }
         }
-        assert_rc = close(dirfd(iter.proc_dir));
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        errno = 0;
-        ret = get_next_process(&iter, proc);
-        close_ret = close_process_iterator(&iter);
-        (void)close_ret;
-        if (ret != PROCESS_ITER_ERROR) {
-            _exit(EXIT_FAILURE);
-        }
-
-        assert_rc = init_process_iterator(&iter, &filter);
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        assert_rc = close(dirfd(iter.proc_dir));
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        errno = 0;
-        ret = get_next_process(&iter, proc);
-        close_ret = close_process_iterator(&iter);
-        (void)close_ret;
-        if (ret != PROCESS_ITER_ERROR) {
-            _exit(EXIT_FAILURE);
-        }
-
-        /* A completed read ends the failure streak, so the next one prints. */
-        assert_rc = init_process_iterator(&iter, &filter);
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        errno = 0;
-        ret = get_next_process(&iter, proc);
-        close_ret = close_process_iterator(&iter);
-        (void)close_ret;
-        if (ret != 0) {
-            _exit(EXIT_FAILURE);
-        }
-
-        assert_rc = init_process_iterator(&iter, &filter);
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        assert_rc = close(dirfd(iter.proc_dir));
-        if (assert_rc != 0) {
-            _exit(EXIT_FAILURE);
-        }
-        errno = 0;
-        ret = get_next_process(&iter, proc);
-        close_ret = close_process_iterator(&iter);
-        (void)close_ret;
         free(proc);
-        if (ret != PROCESS_ITER_ERROR) {
-            _exit(EXIT_FAILURE);
-        }
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
     }
@@ -3748,6 +3727,7 @@ static void test_process_iterator_readdir_error_reports_once_per_streak(void) {
         walk = strstr(walk + 1, "readdir /proc");
     }
     free(capture);
+    /* Two failures with verbose off stayed silent; two verbose ones printed. */
     assert(report_count == 2);
 }
 #endif
@@ -3776,13 +3756,13 @@ static void test_process_iterator_classifies_read_errors(void) {
 }
 
 /**
- * @brief Hard process-read errors are reported once per streak
+ * @brief Hard process-read errors are reported only in verbose mode
  *
- * @note A persistent hard error must not print on every polling cycle. A
- *       benign classification or an explicit clear ends the streak, so a
- *       later hard error is reported again.
+ * @note Hard failures are handled per scan, so non-verbose runs print none
+ *       of them; verbose runs report every hard failure, not once per streak.
+ *       A benign classification never prints in either mode.
  */
-static void test_process_read_error_reports_hard_error_once_per_streak(void) {
+static void test_process_read_error_reports_hard_error_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
     pid_t child, waited;
     size_t total = 0;
@@ -3797,7 +3777,7 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        int dup_result, result;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -3806,22 +3786,25 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
         }
         close(err_pipe[1]);
 
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        clear_process_read_error_streak();
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EACCES;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
-        errno = EIO;
-        result = classify_process_read_error();
-        report_process_read_error(result, "proc_pidinfo");
+        for (pass = 0; pass < 2; pass++) {
+            int result;
+            set_verbose_diagnostics(pass);
+            errno = EIO;
+            result = classify_process_read_error();
+            report_process_read_error(result, "proc_pidinfo");
+            errno = EIO;
+            result = classify_process_read_error();
+            report_process_read_error(result, "proc_pidinfo");
+            errno = EACCES;
+            result = classify_process_read_error();
+            report_process_read_error(result, "proc_pidinfo");
+            errno = EIO;
+            result = classify_process_read_error();
+            report_process_read_error(result, "proc_pidinfo");
+            errno = EIO;
+            result = classify_process_read_error();
+            report_process_read_error(result, "proc_pidinfo");
+        }
 
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
@@ -3857,7 +3840,8 @@ static void test_process_read_error_reports_hard_error_once_per_streak(void) {
         walk = strstr(walk + 1, "proc_pidinfo:");
     }
     free(capture);
-    assert(report_count == 3);
+    /* Four hard failures in the verbose pass; the silent pass prints none. */
+    assert(report_count == 4);
 }
 
 /**
@@ -11970,6 +11954,7 @@ static NOINLINE_USED void test_invoke_indirect(void (*test_fn)(void)) {
     do {                                                                       \
         printf("Running %s()...\n", #test_func);                               \
         fflush(stdout);                                                        \
+        set_verbose_diagnostics(0);                                            \
         test_invoke_indirect(test_func);                                       \
         printf("%s() passed.\n", #test_func);                                  \
         fflush(stdout);                                                        \
@@ -13649,16 +13634,15 @@ static void test_non_verbose_watch_miss_is_silent(void) {
 }
 
 /**
- * @brief A silent watching run reports each scan-failure streak once
+ * @brief A silent watching run stays silent across scan-failure retries
  *
  * @note A scan failure after the group was built only ends one attempt: the
- *       run keeps resolving the target and must say so once when the streak
- *       starts, even without -v. The script below fails twice, succeeds once
- *       and fails again; the parking wait is the fourth one, so the second
- *       streak is already complete when the parent ends the run. Verified by
- *       mutation: dropping the streak diagnostic leaves capture empty.
+ *       run keeps resolving the target, so without -v the failure is
+ *       non-fatal and must produce no stderr output at all, not even one line
+ *       per streak. The script below fails twice, succeeds once and fails
+ *       again before the parent ends the run.
  */
-static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
+static void test_non_lazy_scan_failure_silent_without_verbose(void) {
     int err_pipe[2];
     int announce_pipe[2];
     int go_pipe[2];
@@ -13776,21 +13760,18 @@ static void test_non_lazy_scan_failure_reports_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
 /**
- * @brief A resolver miss between group scans starts a new scan-failure streak
+ * @brief A resolver miss between retried scans stays silent without -v
  *
- * @note scan_failures counts consecutive failures of the group scan. A loop
- *       attempt that fails before limit_process() runs does not scan the
- *       group, so it ends the streak; the next group scan failure must be
- *       reported again in a silent run. The script fails the first group
- *       scan, misses the target on the second attempt, and fails the third
- *       group scan, which must produce two diagnostic lines.
+ * @note A loop attempt that fails before limit_process() runs is followed by
+ *       another non-fatal group scan failure. Both are handled by retrying,
+ *       so a non-verbose watch produces no diagnostic for either.
  */
-static void test_non_lazy_scan_streak_breaks_on_resolve_miss(void) {
+static void test_non_lazy_scan_failures_silent_across_resolve_miss(void) {
     int err_pipe[2];
     int announce_pipe[2];
     int go_pipe[2];
@@ -13913,21 +13894,18 @@ static void test_non_lazy_scan_streak_breaks_on_resolve_miss(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
 /**
- * @brief A non-scan attempt breaks a watching run's scan-failure streak
+ * @brief Retried scan failures stay silent before a fatal stranded status
  *
- * @note A streak is consecutive scan failures. An attempt that ends without
- *       one (here NO_TARGET) clears the condition, so a later failure starts
- *       a new streak and must be reported again in a silent run. The script
- *       fails, misses the target, fails, then ends the run; the two streaks
- *       must produce two diagnostic lines. Verified by mutation: removing
- *       the streak report leaves report_count at 0.
+ * @note The script fails, misses the target, fails, then ends the run with a
+ *       stranded status. The scan failures are non-fatal retries and print
+ *       nothing without -v; the fatal outcome is the caller's report.
  */
-static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
+static void test_non_lazy_scan_failures_silent_before_fatal_stranded(void) {
     int err_pipe[2];
     pid_t driver, waited;
     int status = 0, exited, exit_code;
@@ -14018,7 +13996,7 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 0);
     free(capture);
 }
 
@@ -14026,12 +14004,9 @@ static void test_non_lazy_scan_streak_breaks_on_no_target(void) {
  * @brief A silent run ending on a scan and stranded member reports the scan
  *
  * @note limit_process() reports a scan failure itself only with -v. The
- *       caller supplies that report in a silent run, but recognized only the
- *       plain LIMIT_PROCESS_SCAN_FAILED code; the combined
- *       SCAN_FAILED_AND_STRANDED code ended the run with just the stranded
- *       warning. Drive the combined code through the limit seam and assert
- *       that the scan diagnostic appears. Verified by mutation: removing the
- *       combined status leaves capture empty.
+ *       combined scan-and-stranded status ends the run, so the caller must
+ *       still print its fatal scan summary without -v; a stranded member is
+ *       a fatal condition, not a retried one.
  */
 static void test_limiter_combined_scan_failure_reports_without_verbose(void) {
     int err_pipe[2];
@@ -14120,13 +14095,13 @@ static void test_limiter_combined_scan_failure_reports_without_verbose(void) {
 }
 
 /**
- * @brief A combined scan failure continues the current streak
+ * @brief A non-fatal scan retry stays silent before a fatal combined status
  *
- * @note A silent watch prints the scan diagnostic once when a streak starts.
- *       Moving from SCAN_FAILED to SCAN_FAILED_AND_STRANDED is the same
- *       streak, so the second attempt must not print the same line again.
+ * @note A plain LIMIT_PROCESS_SCAN_FAILED in a watch is a non-fatal retry and
+ *       prints nothing without -v; the following combined scan-and-stranded
+ *       status ends the run, so exactly the fatal summary appears.
  */
-static void test_limiter_scan_streak_spans_combined_failure(void) {
+static void test_limiter_scan_retry_silent_before_fatal_combined(void) {
     int err_pipe[2];
     pid_t driver, waited;
     int status = 0, exited, exit_code;
@@ -14301,15 +14276,14 @@ static void test_limiter_non_lazy_self_keeps_waiting(void) {
 }
 
 /**
- * @brief A hard process-table error during a start-time probe is reported
+ * @brief Start-time scan errors stay silent unless verbose
  *
  * @note get_process_start_time() returns UNKNOWN for both a completed scan
- *       without a match and a scan that stopped on a hard error. The latter
- *       must still produce a diagnostic, but a non-verbose run must not print
- *       the same line on every poll. Three consecutive failures produce one
- *       line, a clean scan ends the streak, and the next failure produces a
- *       second line. Verified by mutation: removing the report leaves the
- *       capture empty; removing the gate prints four lines instead of two.
+ *       without a match and a scan that stopped on a hard error. The probe
+ *       failure is non-fatal, so non-verbose runs print nothing at all, even
+ *       across repeated failures; verbose runs report every occurrence. The
+ *       child repeats the same sequence with verbose off and on, and the
+ *       capture may hold only the verbose pass's four lines.
  */
 static void test_get_process_start_time_reports_scan_error(void) {
     int err_pipe[2];
@@ -14329,7 +14303,7 @@ static void test_get_process_start_time_reports_scan_error(void) {
     assert(child >= 0);
     if (child == 0) {
         double start;
-        int dup_result, ok;
+        int dup_result, ok, pass, idx;
 
         close(err_pipe[0]);
         seam_reset();
@@ -14340,22 +14314,24 @@ static void test_get_process_start_time_reports_scan_error(void) {
         }
         close(err_pipe[1]);
 
-        seam_next_process_fails = 1;
-        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
-        ok = start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME;
-        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
-        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
-        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
-        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
-
-        seam_reset();
-        seam_active = 1;
-        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
-        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
-
-        seam_next_process_fails = 1;
-        start = get_process_start_time((pid_t)SEAM_TARGET_PID);
-        ok = ok && (start <= UNKNOWN_START_TIME || start >= UNKNOWN_START_TIME);
+        ok = 1;
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            seam_next_process_fails = 1;
+            for (idx = 0; idx < 3; idx++) {
+                start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+                ok = ok && start_time_matches(start, UNKNOWN_START_TIME);
+            }
+            seam_reset();
+            seam_active = 1;
+            start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+            ok = ok && start_time_matches(start, UNKNOWN_START_TIME);
+            seam_next_process_fails = 1;
+            start = get_process_start_time((pid_t)SEAM_TARGET_PID);
+            ok = ok && start_time_matches(start, UNKNOWN_START_TIME);
+        }
         close(STDERR_FILENO);
         _exit(ok ? EXIT_SUCCESS : EXIT_FAILURE);
     }
@@ -14388,20 +14364,20 @@ static void test_get_process_start_time_reports_scan_error(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 4);
     free(capture);
 }
 
 /**
- * @brief Iterator close failures from start-time reads are reported per streak
+ * @brief Start-time close failures stay silent unless verbose
  *
  * @note get_process_start_time() runs on every member of every policing
- *       round, so an unconditional close diagnostic could flood stderr. The
- *       test closes cleanly once, fails three times, closes cleanly again and
- *       fails once more; exactly two lines must reach stderr. Verified by
- *       mutation: removing the gate prints four lines instead of two.
+ *       round, so a failed iterator close is a non-fatal probe error. The
+ *       child repeats a mixed sequence with verbose off and on: silent
+ *       failures must produce no line, and the four verbose failures must
+ *       each be reported.
  */
-static void test_get_process_start_time_close_error_once_per_streak(void) {
+static void test_get_process_start_time_close_error_only_in_verbose(void) {
     int err_pipe[2];
     pid_t child, waited;
     int assert_rc;
@@ -14418,7 +14394,7 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        int dup_result;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         seam_reset();
@@ -14429,15 +14405,20 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
         }
         close(err_pipe[1]);
 
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
-        seam_close_fails = 1;
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
-        seam_close_fails = 0;
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
-        seam_close_fails = 1;
-        (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+            seam_close_fails = 1;
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+            seam_close_fails = 0;
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+            seam_close_fails = 1;
+            (void)get_process_start_time((pid_t)SEAM_TARGET_PID);
+        }
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
     }
@@ -14471,7 +14452,7 @@ static void test_get_process_start_time_close_error_once_per_streak(void) {
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
-    assert(report_count == 2);
+    assert(report_count == 4);
     free(capture);
 }
 
@@ -14503,17 +14484,14 @@ static void test_get_process_start_time_close_failure_is_unknown(void) {
 }
 
 /**
- * @brief Repeated scan causes print one line per streak in a silent watch
+ * @brief Non-fatal scan errors produce no stderr output without -v
  *
- * @note update_process_set() used to print the clock failure on every
- *       attempt, while the run only needs one user-facing line per streak.
- *       The seam fails every third clock read, so three consecutive attempts
- *       each hit the same error after their group was built and must print
- *       exactly one "Process group scan failed" line. Verified by restoring
- *       the per-attempt perror(), which produces three "get_current_time"
- *       lines instead of none.
+ * @note The seam fails every third clock read, so successive watching
+ *       attempts hit the same handled scan error. Without -v none of those
+ *       non-fatal failures may print anything, including the underlying
+ *       clock diagnostic; the run keeps retrying until its quit signal.
  */
-static void test_non_verbose_scan_error_not_spammed(void) {
+static void test_non_verbose_scan_error_is_silent(void) {
     int err_pipe[2];
     int announce_pipe[2];
     int go_pipe[2];
@@ -14633,7 +14611,7 @@ static void test_non_verbose_scan_error_not_spammed(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
     assert(clock_lines == 0);
-    assert(scan_lines == 1);
+    assert(scan_lines == 0);
     free(capture);
 }
 
@@ -15014,6 +14992,86 @@ static void test_limiter_lazy_control_failure_reports_error(void) {
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
     hit = strstr(capture, "CPU limiting stopped early for PID");
+    assert(hit != NULL);
+    free(capture);
+}
+
+/**
+ * @brief A lazy scan failure is fatal and still printed without verbose
+ *
+ * @note LIMIT_PROCESS_SCAN_FAILED ends a lazy run, so the caller must print
+ *       its fatal summary even without -v. The same status is non-fatal and
+ *       silent in a watching run; this pins the lazy half of the policy.
+ */
+static void test_limiter_lazy_scan_failure_reports_error(void) {
+    int err_pipe[2];
+    pid_t driver, waited;
+    int assert_rc;
+    int status = 0, exited, exit_code;
+    size_t total = 0;
+    char *capture;
+    const char *hit;
+    struct cpulimit_cfg cfg;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.target_pid = (pid_t)SEAM_TARGET_PID;
+    cfg.cpu_limit = 0.5;
+    cfg.lazy_mode = 1;
+    cfg.verbose = 0;
+
+    fflush(stdout);
+    fflush(stderr);
+    driver = fork();
+    assert(driver >= 0);
+    if (driver == 0) {
+        int mode_result, dup_result;
+
+        close(err_pipe[0]);
+        seam_reset();
+        seam_active = 1;
+        seam_hook_limit_process = 1;
+        seam_limit_process_status = LIMIT_PROCESS_SCAN_FAILED;
+        configure_signal_handler();
+        fflush(stdout);
+        fflush(stderr);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        mode_result = run_pid_or_exe_mode(&cfg);
+        seam_active = 0;
+        seam_hook_limit_process = 0;
+        close(STDERR_FILENO);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(driver, &status, 0);
+    assert(waited == driver);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    hit = strstr(capture, "Process group scan failed");
     assert(hit != NULL);
     free(capture);
 }
@@ -24214,8 +24272,8 @@ static void run_signal_handler_module_tests(void) {
 /**
  * @brief close_process_iterator() must not print an unthrottled diagnostic
  *
- * @note Callers already report close failures once per streak. A failed
- *       closedir() used to bypass that gate on every polling cycle.
+ * @note Callers only report close failures in verbose mode; a failed
+ *       closedir() used to print directly on every polling cycle.
  */
 static void test_close_iterator_does_not_print_directly(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc;
@@ -24358,11 +24416,11 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_getppid_of);
 #if defined(__linux__)
     RUN_TEST(test_process_iterator_hard_read_error);
-    RUN_TEST(test_process_iterator_readdir_error_reports_once_per_streak);
+    RUN_TEST(test_process_iterator_readdir_error_reported_only_in_verbose);
     RUN_TEST(test_close_iterator_does_not_print_directly);
 #endif
     RUN_TEST(test_process_iterator_classifies_read_errors);
-    RUN_TEST(test_process_read_error_reports_hard_error_once_per_streak);
+    RUN_TEST(test_process_read_error_reports_hard_error_only_in_verbose);
     RUN_TEST(test_process_iterator_null_inputs);
     RUN_TEST(test_process_iterator_close_null);
     RUN_TEST(test_process_iterator_getppid_of_edges);
@@ -24406,13 +24464,15 @@ static void run_process_table_module_tests(void) {
 }
 
 /**
- * @brief A partial scan clears the finder diagnostic streak
+ * @brief Finder lookup diagnostics stay silent unless verbose
  *
- * @note An iterator initialization failure followed by a completed scan that
- *       stops on a hard error proves the initialization condition cleared.
- *       A later initialization failure is a new streak and must be reported.
+ * @note A failed lookup is non-fatal to its caller, so a non-verbose run
+ *       prints nothing across these repeated failures; a verbose run reports
+ *       every initialization failure without streak suppression. The child
+ *       runs the same sequence once with verbose off and once with it on, so
+ *       only the two verbose failures may appear in the capture.
  */
-static void test_find_by_name_streak_clears_after_partial_scan(void) {
+static void test_find_by_name_diagnostics_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
     pid_t child, waited;
     size_t total = 0;
@@ -24427,7 +24487,7 @@ static void test_find_by_name_streak_clears_after_partial_scan(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        int dup_result;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -24436,99 +24496,20 @@ static void test_find_by_name_streak_clears_after_partial_scan(void) {
         }
         close(err_pipe[1]);
 
-        seam_reset();
-        seam_active = 1;
-        (void)find_process_by_name("target");
-        seam_init_fails = 1;
-        (void)find_process_by_name("target");
-        seam_init_fails = 0;
-        seam_next_process_fails = 1;
-        (void)find_process_by_name("target");
-        seam_next_process_fails = 0;
-        seam_init_fails = 1;
-        (void)find_process_by_name("target");
-
-        close(STDERR_FILENO);
-        _exit(EXIT_SUCCESS);
-    }
-    close(err_pipe[1]);
-
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
-        if (n_read < 0 && errno == EINTR) {
-            continue;
-        }
-        if (n_read <= 0) {
-            break;
-        }
-        total += (size_t)n_read;
-    }
-    capture[total] = '\0';
-    close(err_pipe[0]);
-
-    waited = waitpid(child, &status, 0);
-    assert(waited == child);
-    exited = WIFEXITED(status);
-    exit_code = WEXITSTATUS(status);
-    assert(exited);
-    assert(exit_code == EXIT_SUCCESS);
-
-    report_count = 0;
-    walk = strstr(capture, "Failed to initialize process iterator");
-    while (walk != NULL) {
-        report_count++;
-        walk = strstr(walk + 1, "Failed to initialize process iterator");
-    }
-    assert(report_count == 2);
-    free(capture);
-}
-
-/**
- * @brief Name-scan errors are reported once per streak in a watch run
- *
- * @note A non-lazy -e run re-resolves the target every two seconds. A
- *       persistent iterator initialization error used to print the same
- *       diagnostic on every attempt. The child scripts three failures, one
- *       clean scan that clears the streak, and one more failure; exactly two
- *       lines must reach stderr.
- */
-static void test_find_by_name_reports_init_error_once_per_streak(void) {
-    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
-    pid_t child, waited;
-    size_t total = 0;
-    char *capture;
-    const char *walk;
-
-    assert_rc = pipe(err_pipe);
-    assert(assert_rc == 0);
-
-    fflush(stdout);
-    fflush(stderr);
-    child = fork();
-    assert(child >= 0);
-    if (child == 0) {
-        int dup_result, idx;
-
-        close(err_pipe[0]);
-        dup_result = dup2(err_pipe[1], STDERR_FILENO);
-        if (dup_result < 0) {
-            _exit(EXIT_FAILURE);
-        }
-        close(err_pipe[1]);
-
-        seam_reset();
-        seam_active = 1;
-        (void)find_process_by_name("target");
-        seam_init_fails = 1;
-        for (idx = 0; idx < 3; idx++) {
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            (void)find_process_by_name("target");
+            seam_init_fails = 1;
+            (void)find_process_by_name("target");
+            seam_init_fails = 0;
+            seam_next_process_fails = 1;
+            (void)find_process_by_name("target");
+            seam_next_process_fails = 0;
+            seam_init_fails = 1;
             (void)find_process_by_name("target");
         }
-        seam_init_fails = 0;
-        (void)find_process_by_name("target");
-        seam_init_fails = 1;
-        (void)find_process_by_name("target");
 
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
@@ -24568,13 +24549,97 @@ static void test_find_by_name_reports_init_error_once_per_streak(void) {
 }
 
 /**
- * @brief Different finder failures are reported in one consecutive streak
+ * @brief Name-scan errors are reported only in verbose mode
  *
- * @note A single shared flag used to suppress a close failure when an
- *       initialization failure had already been reported. Each kind has its
- *       own streak now, so both messages must appear exactly once.
+ * @note A non-lazy -e watch re-resolves the target periodically, so a
+ *       persistent iterator initialization error is non-fatal and must stay
+ *       silent without -v. The child runs the same sequence with verbose off
+ *       and on: the four failures in the verbose pass appear once each.
  */
-static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
+static void test_find_by_name_reports_init_error_only_in_verbose(void) {
+    int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
+    pid_t child, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        int dup_result, idx, pass;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            (void)find_process_by_name("target");
+            seam_init_fails = 1;
+            for (idx = 0; idx < 3; idx++) {
+                (void)find_process_by_name("target");
+            }
+            seam_init_fails = 0;
+            (void)find_process_by_name("target");
+            seam_init_fails = 1;
+            (void)find_process_by_name("target");
+        }
+
+        close(STDERR_FILENO);
+        _exit(EXIT_SUCCESS);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+
+    report_count = 0;
+    walk = strstr(capture, "Failed to initialize process iterator");
+    while (walk != NULL) {
+        report_count++;
+        walk = strstr(walk + 1, "Failed to initialize process iterator");
+    }
+    assert(report_count == 4);
+    free(capture);
+}
+
+/**
+ * @brief Different finder failures are each reported in verbose mode
+ *
+ * @note Both diagnostics are non-fatal lookup failures. The child runs the
+ *       sequence once muted and once verbose, so only the verbose pass's
+ *       initialization and close lines may reach the capture.
+ */
+static void test_find_by_name_distinct_errors_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc;
     int init_count, close_count;
     pid_t child, waited;
@@ -24590,7 +24655,7 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
     child = fork();
     assert(child >= 0);
     if (child == 0) {
-        int dup_result;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -24599,15 +24664,18 @@ static void test_find_by_name_reports_distinct_errors_in_one_streak(void) {
         }
         close(err_pipe[1]);
 
-        seam_reset();
-        seam_active = 1;
-        (void)find_process_by_name("target");
-        seam_init_fails = 1;
-        (void)find_process_by_name("target");
-        seam_init_fails = 0;
-        seam_close_fails = 1;
-        (void)find_process_by_name("target");
-        seam_close_fails = 0;
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_active = 1;
+            (void)find_process_by_name("target");
+            seam_init_fails = 1;
+            (void)find_process_by_name("target");
+            seam_init_fails = 0;
+            seam_close_fails = 1;
+            (void)find_process_by_name("target");
+            seam_close_fails = 0;
+        }
 
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
@@ -24777,18 +24845,13 @@ test_process_has_other_name_close_failure_unknowns_start_time(void) {
 }
 
 /**
- * @brief A successful close ends the finder's close-failure streak
+ * @brief Verification close failures are reported only in verbose mode
  *
- * @note process_has_other_name() reported a failed iterator close, but a
- *       later call whose close succeeded and whose single-PID scan found no
- *       entry returned without clearing the streak. The next close failure
- *       was then suppressed even though the close condition had cleared in
- *       between. The sequence below seeds a different message first, clears
- *       the close streak through a vanished scan with a successful close,
- *       and expects the next close failure to be reported again. Verified by
- *       mutation: dropping the clear suppresses the second report.
+ * @note A failed iterator close during name verification is a non-fatal probe
+ *       error. The child runs the same mixed sequence with verbose off and
+ *       on; only the two verbose close failures may be reported.
  */
-static void test_process_has_other_name_close_streak_clears(void) {
+static void test_process_has_other_name_close_error_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
     pid_t child, waited;
     size_t total = 0;
@@ -24803,7 +24866,7 @@ static void test_process_has_other_name_close_streak_clears(void) {
     assert(child >= 0);
     if (child == 0) {
         struct seam_proc *frame;
-        int dup_result;
+        int dup_result, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -24819,32 +24882,36 @@ static void test_process_has_other_name_close_streak_clears(void) {
         frame[0].ppid = 1;
         strcpy(frame[0].command, "busy");
 
-        /* Start from a clean verification streak in this child. */
-        seam_reset();
-        seam_active = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
 
-        /* Seed a different diagnostic so the first close failure prints. */
-        seam_reset();
-        seam_active = 1;
-        seam_init_fails = 1;
-        (void)find_process_by_name("busy");
+            /* Start from a clean verification lookup in this child. */
+            seam_reset();
+            seam_active = 1;
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
 
-        seam_init_fails = 0;
-        seam_push_frame(frame, 1);
-        seam_close_fails = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+            /* Seed a different diagnostic in verbose mode. */
+            seam_reset();
+            seam_active = 1;
+            seam_init_fails = 1;
+            (void)find_process_by_name("busy");
 
-        /* A vanished scan whose close succeeds must end the close streak. */
-        seam_reset();
-        seam_active = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+            seam_init_fails = 0;
+            seam_push_frame(frame, 1);
+            seam_close_fails = 1;
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
 
-        seam_reset();
-        seam_active = 1;
-        seam_push_frame(frame, 1);
-        seam_close_fails = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+            /* A vanished scan whose close succeeds stays silent. */
+            seam_reset();
+            seam_active = 1;
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+
+            seam_reset();
+            seam_active = 1;
+            seam_push_frame(frame, 1);
+            seam_close_fails = 1;
+            (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+        }
 
         seam_active = 0;
         seam_reset();
@@ -24887,21 +24954,14 @@ static void test_process_has_other_name_close_streak_clears(void) {
 }
 
 /**
- * @brief A clean name lookup must not clear the verification streak
+ * @brief Verification scan errors are reported only in verbose mode
  *
- * @note A non-lazy -e watch resolves the target before verifying that its
- *       PID still carries the expected name. The verification scan can fail
- *       on every round while the name scan succeeds every round. Both lookups
- *       used one shared finder diagnostic streak, so the successful name scan
- *       cleared the verification failure after each round and the same line
- *       was repeated forever. Each lookup must own its streak: one persistent
- *       verification failure yields one report until it clears.
- *
- *       The seam serves the same matching frame for every name scan and fails
- *       every single-PID scan, which is the verification lookup. Verified by
- *       mutation: sharing one streak produces three reports.
+ * @note A clean name lookup does not clear a verification failure; the
+ *       verification lookup's failure is a non-fatal probe error, so the
+ *       non-verbose pass stays silent while the verbose pass reports each
+ *       of its three failures.
  */
-static void test_finder_diagnostic_streaks_are_independent(void) {
+static void test_finder_verification_diagnostics_only_in_verbose(void) {
     int err_pipe[2], status, exited, exit_code, assert_rc, report_count;
     pid_t child, waited;
     size_t total = 0;
@@ -24916,7 +24976,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
     assert(child >= 0);
     if (child == 0) {
         struct seam_proc *frame;
-        int dup_result, round;
+        int dup_result, round, pass;
 
         close(err_pipe[0]);
         dup_result = dup2(err_pipe[1], STDERR_FILENO);
@@ -24931,22 +24991,26 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         frame[0].pid = (pid_t)SEAM_TARGET_PID;
         frame[0].ppid = 1;
         strcpy(frame[0].command, "busy");
-        seam_reset();
-        seam_push_frame(frame, 1);
-        free(frame);
 
-        seam_active = 1;
-        (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
-        seam_repeat_last = 1;
-        seam_single_pid_scan_fails = 1;
-        for (round = 0; round < 3; round++) {
-            (void)find_process_by_name("busy");
+        for (pass = 0; pass < 2; pass++) {
+            set_verbose_diagnostics(pass);
+            seam_reset();
+            seam_push_frame(frame, 1);
+            seam_active = 1;
             (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+            seam_repeat_last = 1;
+            seam_single_pid_scan_fails = 1;
+            for (round = 0; round < 3; round++) {
+                (void)find_process_by_name("busy");
+                (void)process_has_other_name((pid_t)SEAM_TARGET_PID, "busy",
+                                             NULL);
+            }
+            seam_single_pid_scan_fails = 0;
+            seam_repeat_last = 0;
+            seam_active = 0;
         }
-        seam_single_pid_scan_fails = 0;
-        seam_repeat_last = 0;
-        seam_active = 0;
         seam_reset();
+        free(frame);
         close(STDERR_FILENO);
         _exit(EXIT_SUCCESS);
     }
@@ -24981,7 +25045,7 @@ static void test_finder_diagnostic_streaks_are_independent(void) {
         walk = strstr(walk + 1, "Failed to read process name for verification");
     }
     free(capture);
-    assert(report_count == 1);
+    assert(report_count == 3);
 }
 
 /**
@@ -25141,13 +25205,13 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_name_scan_skips_invalid_pids);
     RUN_TEST(test_find_by_name_probes_even_if_iterator_close_fails);
     RUN_TEST(test_find_by_name_rejects_partial_scan);
-    RUN_TEST(test_find_by_name_reports_init_error_once_per_streak);
-    RUN_TEST(test_find_by_name_reports_distinct_errors_in_one_streak);
+    RUN_TEST(test_find_by_name_reports_init_error_only_in_verbose);
+    RUN_TEST(test_find_by_name_distinct_errors_only_in_verbose);
     RUN_TEST(test_process_has_other_name_tristate);
     RUN_TEST(test_process_has_other_name_close_failure_unknowns_start_time);
-    RUN_TEST(test_process_has_other_name_close_streak_clears);
-    RUN_TEST(test_finder_diagnostic_streaks_are_independent);
-    RUN_TEST(test_find_by_name_streak_clears_after_partial_scan);
+    RUN_TEST(test_process_has_other_name_close_error_only_in_verbose);
+    RUN_TEST(test_finder_verification_diagnostics_only_in_verbose);
+    RUN_TEST(test_find_by_name_diagnostics_only_in_verbose);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
     RUN_TEST(test_process_finder_find_by_name);
@@ -25943,19 +26007,20 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_limiter_run_pid_or_exe_mode_pid_not_found);
     RUN_TEST(test_limiter_run_pid_or_exe_mode_waits_without_target);
     RUN_TEST(test_non_verbose_watch_miss_is_silent);
-    RUN_TEST(test_non_lazy_scan_failure_reports_once_per_streak);
-    RUN_TEST(test_non_lazy_scan_streak_breaks_on_resolve_miss);
-    RUN_TEST(test_non_lazy_scan_streak_breaks_on_no_target);
+    RUN_TEST(test_non_lazy_scan_failure_silent_without_verbose);
+    RUN_TEST(test_non_lazy_scan_failures_silent_across_resolve_miss);
+    RUN_TEST(test_non_lazy_scan_failures_silent_before_fatal_stranded);
     RUN_TEST(test_limiter_combined_scan_failure_reports_without_verbose);
-    RUN_TEST(test_limiter_scan_streak_spans_combined_failure);
+    RUN_TEST(test_limiter_scan_retry_silent_before_fatal_combined);
     RUN_TEST(test_limiter_non_lazy_self_keeps_waiting);
     RUN_TEST(test_get_process_start_time_reports_scan_error);
-    RUN_TEST(test_get_process_start_time_close_error_once_per_streak);
+    RUN_TEST(test_get_process_start_time_close_error_only_in_verbose);
     RUN_TEST(test_get_process_start_time_close_failure_is_unknown);
-    RUN_TEST(test_non_verbose_scan_error_not_spammed);
+    RUN_TEST(test_non_verbose_scan_error_is_silent);
     RUN_TEST(test_limiter_non_lazy_keeps_watching_after_no_target);
     RUN_TEST(test_limiter_no_target_reports_why_the_lazy_run_failed);
     RUN_TEST(test_limiter_lazy_control_failure_reports_error);
+    RUN_TEST(test_limiter_lazy_scan_failure_reports_error);
     RUN_TEST(test_limiter_pid_mode_is_always_lazy);
     RUN_TEST(test_limiter_pid_mode_refusal_ends_run);
     RUN_TEST(test_limiter_run_exe_mode_reports_permission_denied);

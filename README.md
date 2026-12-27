@@ -82,28 +82,33 @@ interchangeable; only the trailing link flag differs per platform
 
 ### Options
 
-| Option                  | Description                                     |
-| ----------------------- | ----------------------------------------------- |
-| -l LIMIT, --limit=LIMIT | CPU percentage limit, range (0, N_CPU*100]      |
-| -v, --verbose           | show control statistics and progress messages   |
-| -z, --lazy              | exit if the target process is not running       |
-| -i, --include-children  | limit total CPU usage of target and descendants |
-| -h, --help              | display this help message and exit              |
+| Option                  | Description                                                   |
+| ----------------------- | ------------------------------------------------------------- |
+| -l LIMIT, --limit=LIMIT | CPU percentage limit, range (0, N_CPU*100]                    |
+| -v, --verbose           | show control statistics, progress, and non-fatal diagnostics  |
+| -z, --lazy              | exit if the target process is not running                     |
+| -i, --include-children  | limit total CPU usage of target and descendants               |
+| -h, --help              | display this help message and exit                            |
 
 ### Output
 
-Without `-v`, cpulimit prints no statistics or progress. Non-fatal runtime
-conditions stay silent: a target that has not appeared yet, a target that
-refuses to be signalled, or a failed resume that the run continues past. A
-scan failure that a watching run retries is printed once per consecutive
-streak, then repeated only after the condition clears and recurs. Fatal
-errors that end a run are always printed, with or without `-v`: for example
-bad command-line arguments and their usage message, a lazy run whose target
-does not exist, a scan failure that ends a lazy run, or a process left
-stopped that only `kill -CONT` can recover.
+Without `-v`, cpulimit prints no statistics, progress, or non-fatal errors.
+Non-fatal conditions are handled silently: a watched target that is absent,
+uncontrollable, renamed, or not yet verifiable; a failed scan, lookup, or
+start-time probe that the run retries or handles by skipping or falling back;
+and a failed signal delivery that does not leave a process stopped. These
+conditions produce no `stderr` output at all without `-v`, not even a single
+message per consecutive streak.
 
-With `-v`, non-fatal conditions and the per-cycle progress are reported as
-they occur.
+Only fatal errors are printed without `-v`: errors that prevent the requested
+run, end it with a non-zero status, or leave a suspended process needing
+`kill -CONT`. Examples are bad command-line arguments and their usage message,
+a lazy run whose target does not exist, a command that cannot start, a failed
+initial process-group build, and a process left stopped at shutdown. Fatal
+errors are always printed, with or without `-v`.
+
+With `-v`, cpulimit also reports statistics, progress, and every non-fatal
+condition as it occurs, including repeated occurrences.
 
 **`-l LIMIT` is required.** It is a percentage of **one CPU core**: `-l 50`
 is half a core, `-l 100` is one fully used core, and the maximum is

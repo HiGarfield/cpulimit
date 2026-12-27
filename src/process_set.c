@@ -553,6 +553,7 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
     struct list_node *node;
     int failed = 0;
 
+    set_verbose_diagnostics(verbose);
     /* Resume recorded PIDs that have left the group first. */
     if (sig == SIGCONT) {
         failed = resume_stopped_pids(proc_set, verbose);

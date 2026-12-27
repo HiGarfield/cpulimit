@@ -52,6 +52,29 @@
 #include <sys/sysinfo.h>
 #endif
 
+/**
+ * @brief Whether non-fatal diagnostics are reported.
+ */
+static int verbose_diagnostics = 0;
+
+/**
+ * @brief Set whether non-fatal diagnostics are reported.
+ *
+ * @param verbose Non-zero to report non-fatal diagnostics and progress.
+ */
+void set_verbose_diagnostics(int verbose) {
+    verbose_diagnostics = verbose ? 1 : 0;
+}
+
+/**
+ * @brief Tell whether non-fatal diagnostics are reported.
+ *
+ * @return Non-zero in verbose mode, zero otherwise.
+ */
+int verbose_diagnostics_enabled(void) {
+    return verbose_diagnostics;
+}
+
 #if defined(__linux__) || defined(__FreeBSD__)
 /**
  * @brief Try to raise the current process to a real-time policy.

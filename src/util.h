@@ -78,6 +78,24 @@ extern "C" {
 #endif
 
 /**
+ * @brief Set whether non-fatal diagnostics are reported.
+ *
+ * @param verbose Non-zero to report non-fatal diagnostics and progress.
+ *
+ * A non-verbose run reports only fatal errors on stderr. Modules that do not
+ * receive a verbose parameter consult this setting before printing a
+ * non-fatal diagnostic; verbose runs report each occurrence.
+ */
+void set_verbose_diagnostics(int verbose);
+
+/**
+ * @brief Tell whether non-fatal diagnostics are reported.
+ *
+ * @return Non-zero in verbose mode, zero otherwise.
+ */
+int verbose_diagnostics_enabled(void);
+
+/**
  * @brief Raise the scheduling priority of the current process.
  *
  * Tries a real-time policy first, then lowers the nice value one step at a

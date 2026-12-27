@@ -59,7 +59,7 @@ static void print_usage(FILE *stream, const struct cpulimit_cfg *cfg) {
         (long)ncpu * 100L);
     fprintf(
         stream,
-        "    -v, --verbose              show control statistics and progress messages\n");
+        "    -v, --verbose              show control statistics, progress, and non-fatal diagnostics\n");
     fprintf(
         stream,
         "    -z, --lazy                 exit if the target process is not running\n");
@@ -468,6 +468,9 @@ int parse_arguments(int argc, char **argv, struct cpulimit_cfg *cfg) {
             return EXIT_FAILURE;
         }
     }
+
+    /* The parsed verbosity gates non-fatal diagnostics in shared modules. */
+    set_verbose_diagnostics(cfg->verbose);
 
     /* Remaining arguments form the command to execute. */
     if (optind < argc) {

@@ -25,6 +25,8 @@
 
 #include "time_util.h"
 
+#include "util.h"
+
 #include <errno.h>
 #include <stdio.h>
 #include <time.h>
@@ -50,12 +52,13 @@
  * Prints a warning when time_t is narrower than 64 bits on a platform
  * without monotonic-clock or Apple time guarantees.
  *
- * @note This is a heuristic, not a guarantee of Y2038 safety.
+ * @note This is a heuristic, not a guarantee of Y2038 safety. The warning is
+ *       non-fatal and is printed only in verbose mode.
  */
 void check_y2038(void) {
 #if !defined(__APPLE__) &&                                                     \
     !(defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0 && defined(CLOCK_MONOTONIC))
-    if (sizeof(time_t) < 8) {
+    if (sizeof(time_t) < 8 && verbose_diagnostics_enabled()) {
         fprintf(stderr, "Y2038 risk detected.\n");
     }
 #endif

@@ -67,6 +67,7 @@ int run_command_mode(const struct cpulimit_cfg *cfg) {
     if (cfg == NULL) {
         return EXIT_FAILURE;
     }
+    set_verbose_diagnostics(cfg->verbose);
 
     /* The parent's read waits for FD_CLOEXEC to close the write end. */
     if (pipe(sync_pipe) < 0) {
@@ -212,12 +213,11 @@ static int resolve_target(const struct cpulimit_cfg *cfg, int pid_mode,
  * @param found_pid PID that resolved and proved still to be the target.
  * @param target_start_time Identity obtained while resolving the target.
  * @param exit_status In/out: the run's exit status.
- * @param scan_failures In/out: consecutive scan-failure streak.
  */
 static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
                                     int lazy_mode, pid_t found_pid,
-                                    double target_start_time, int *exit_status,
-                                    unsigned int *scan_failures) {
+                                    double target_start_time,
+                                    int *exit_status) {
     int limit_status;
     int identity_confirmed = 0;
     double current_start;
@@ -253,23 +253,20 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
         }
     }
 
-    /* Any attempt without a scan failure ends the failure streak. */
-    if (limit_status != LIMIT_PROCESS_SCAN_FAILED &&
-        limit_status != LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
-        *scan_failures = 0;
-    }
-
     if (limit_status == LIMIT_PROCESS_SCAN_FAILED ||
         limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
-        /* Report a silent scan-failure streak once, at its start. */
-        /* A watching run retries the streak; -v narrates every attempt. */
-        if (!cfg->verbose && *scan_failures == 0) {
+        /* A non-fatal scan failure in a watching run is silent without -v;
+         * verbose runs already got the detailed line from limit_process(). */
+        /* A lazy run or a stranded member ends the run, so its fatal
+         * summary is printed even without -v. */
+        if (!cfg->verbose &&
+            (lazy_mode ||
+             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED)) {
             fprintf(
                 stderr,
                 "Process group scan failed; CPU limiting stopped for PID %ld, the target is no longer limited\n",
                 (long)found_pid);
         }
-        (*scan_failures)++;
         if (lazy_mode ||
             limit_status == LIMIT_PROCESS_SCAN_FAILED_AND_STRANDED) {
             *exit_status = EXIT_FAILURE;
@@ -304,14 +301,14 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
  *
  * Lazy mode makes one attempt. Otherwise the run keeps re-resolving and
  * re-limiting until a group-building failure or a stranded member ends it;
- * a scan failure after the group is built is reported once per streak and
- * retried. cpulimit itself is never a target.
+ * a scan failure after the group is built is a non-fatal retry that stays
+ * silent without -v and is narrated per attempt with -v. cpulimit itself is
+ * never a target.
  *
  * @note A PID target always runs in lazy mode, even without -z.
  */
 int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     const struct timespec wait_time = {2, 0};
-    unsigned int scan_failures = 0;
     int pid_mode, exit_status = EXIT_SUCCESS;
     /* A PID names one process; waiting for its return could limit another. */
     int lazy_mode;
@@ -319,6 +316,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
     if (cfg == NULL) {
         return EXIT_FAILURE;
     }
+    set_verbose_diagnostics(cfg->verbose);
     if (cfg->target_pid < 0 ||
         (cfg->target_pid == 0 &&
          (cfg->exe_name == NULL || cfg->exe_name[0] == '\0'))) {
@@ -334,12 +332,10 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
         int resolved = resolve_target(cfg, pid_mode, lazy_mode, &found_pid);
 
         if (resolved == TARGET_UNCONTROLLABLE || resolved == TARGET_NOT_FOUND) {
-            scan_failures = 0;
             if (lazy_mode) {
                 exit_status = EXIT_FAILURE;
             }
         } else if (found_pid == getpid()) {
-            scan_failures = 0;
             /* Never limit cpulimit itself; a watch run keeps looking. */
             if (lazy_mode || cfg->verbose) {
                 fprintf(stderr,
@@ -361,7 +357,6 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                                                     &target_start_time);
             }
             if (name_check > 0) {
-                scan_failures = 0;
                 /* -e may have matched a recycled PID. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(
@@ -376,7 +371,6 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
             } else if (name_check < 0 ||
                        (!pid_mode && start_time_matches(target_start_time,
                                                         UNKNOWN_START_TIME))) {
-                scan_failures = 0;
                 /* An unverified PID must not be limited. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(
@@ -390,8 +384,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                 }
             } else {
                 limit_and_resume_target(cfg, lazy_mode, found_pid,
-                                        target_start_time, &exit_status,
-                                        &scan_failures);
+                                        target_start_time, &exit_status);
             }
         }
 

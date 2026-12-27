@@ -43,33 +43,18 @@
 #include <unistd.h>
 
 /**
- * @brief Context and errno of the last iterator setup error reported.
- */
-static const char *iterator_error_context = NULL;
-static int iterator_error_errno = 0;
-
-/**
- * @brief Report an iterator setup failure once per consecutive streak.
+ * @brief Report an iterator setup failure in verbose mode.
  *
  * @param context Operation that failed.
  * @param error_number errno captured from the failing call.
+ *
+ * @note A failed setup is a handled per-scan condition; non-verbose runs
+ *       stay silent and verbose runs report every occurrence.
  */
 static void report_iterator_error(const char *context, int error_number) {
-    if (iterator_error_context == NULL ||
-        strcmp(iterator_error_context, context) != 0 ||
-        iterator_error_errno != error_number) {
+    if (verbose_diagnostics_enabled()) {
         fprintf(stderr, "%s: %s\n", context, strerror(error_number));
-        iterator_error_context = context;
-        iterator_error_errno = error_number;
     }
-}
-
-/**
- * @brief End the current iterator setup failure reporting streak.
- */
-static void clear_iterator_error_streak(void) {
-    iterator_error_context = NULL;
-    iterator_error_errno = 0;
 }
 
 /**
@@ -92,7 +77,6 @@ int init_process_iterator(struct process_iterator *iter,
     if (iter->filter->pid != 0 && !iter->filter->include_children) {
         /* A single PID without children needs no /proc scan. */
         iter->proc_dir = NULL;
-        clear_iterator_error_streak();
         return 0;
     }
     iter->proc_dir = opendir("/proc");
@@ -103,7 +87,6 @@ int init_process_iterator(struct process_iterator *iter,
         close_process_iterator(iter);
         return -1;
     }
-    clear_iterator_error_streak();
     return 0;
 }
 
@@ -172,11 +155,13 @@ static int read_process_info(pid_t pid, struct process *proc, int read_cmd) {
         errno = 0;
         sc_clk_tck = sysconf(_SC_CLK_TCK);
         if (sc_clk_tck <= 0) {
-            if (errno != 0) {
-                perror("sysconf(_SC_CLK_TCK)");
-            } else {
-                fprintf(stderr, "sysconf(_SC_CLK_TCK) returned %ld\n",
-                        sc_clk_tck);
+            if (verbose_diagnostics_enabled()) {
+                if (errno != 0) {
+                    perror("sysconf(_SC_CLK_TCK)");
+                } else {
+                    fprintf(stderr, "sysconf(_SC_CLK_TCK) returned %ld\n",
+                            sc_clk_tck);
+                }
             }
             /* Keep the cache negative to avoid a zero divisor. */
             sc_clk_tck = -2;
@@ -314,7 +299,6 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (ret == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
-        clear_process_read_error_streak();
         return ret == 0 ? 0 : -1;
     }
 
@@ -369,11 +353,9 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_ret != 0) {
             continue;
         }
-        clear_process_read_error_streak();
         return 0;
     }
     iter->end_of_processes = 1;
-    clear_process_read_error_streak();
     return -1;
 }
 

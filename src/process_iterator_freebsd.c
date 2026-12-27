@@ -40,6 +40,7 @@
 #endif
 
 #include "process_iterator.h"
+#include "util.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -56,32 +57,28 @@
 #include <sys/user.h>
 
 /**
- * @brief Non-zero after an iterator setup failure was reported.
- */
-static int iterator_error_reported = 0;
-
-/**
  * @brief Open the kvm(3) interface read-only.
  *
  * @return An open kvm descriptor, or NULL on failure.
+ *
+ * @note A failure is a handled per-scan condition; the diagnostic is
+ *       printed only in verbose mode.
  */
 static kvm_t *open_kvm(void) {
     kvm_t *kvm_descriptor;
     char *errbuf;
     errbuf = (char *)malloc(sizeof(char) * _POSIX2_LINE_MAX);
     if (errbuf == NULL) {
-        if (!iterator_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "Memory allocation failed for the error buffer\n");
-            iterator_error_reported = 1;
         }
         return NULL;
     }
     /* kvm_openfiles() may leave the error buffer untouched. */
     errbuf[0] = '\0';
     kvm_descriptor = kvm_openfiles(NULL, _PATH_DEVNULL, NULL, O_RDONLY, errbuf);
-    if (kvm_descriptor == NULL && !iterator_error_reported) {
+    if (kvm_descriptor == NULL && verbose_diagnostics_enabled()) {
         fprintf(stderr, "kvm_openfiles: %s\n", errbuf);
-        iterator_error_reported = 1;
     }
     free(errbuf);
     return kvm_descriptor;
@@ -144,27 +141,24 @@ int init_process_iterator(struct process_iterator *iter,
         iter->kinfo_procs = NULL;
         iter->current_index = 0;
         iter->proc_count = 1;
-        iterator_error_reported = 0;
         return 0;
     }
 
     proc_snapshot = kvm_getprocs(iter->kvm_descriptor, KERN_PROC_PROC, 0,
                                  &iter->proc_count);
     if (proc_snapshot == NULL) {
-        if (!iterator_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "kvm_getprocs: %s\n",
                     kvm_geterr(iter->kvm_descriptor));
-            iterator_error_reported = 1;
         }
         close_process_iterator(iter);
         return -1;
     }
     /* A non-positive count would wrap when cast to size_t. */
     if (iter->proc_count <= 0) {
-        if (!iterator_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "kvm_getprocs: unexpected proc_count %d\n",
                     iter->proc_count);
-            iterator_error_reported = 1;
         }
         close_process_iterator(iter);
         return -1;
@@ -172,10 +166,9 @@ int init_process_iterator(struct process_iterator *iter,
     /* Reject an overflowing snapshot allocation before malloc(). */
     size_max--;
     if ((size_t)iter->proc_count > size_max / sizeof(struct kinfo_proc)) {
-        if (!iterator_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "kvm_getprocs: process snapshot is too large: %d\n",
                     iter->proc_count);
-            iterator_error_reported = 1;
         }
         close_process_iterator(iter);
         return -1;
@@ -183,16 +176,14 @@ int init_process_iterator(struct process_iterator *iter,
     snapshot_size = sizeof(struct kinfo_proc) * (size_t)iter->proc_count;
     iter->kinfo_procs = (struct kinfo_proc *)malloc(snapshot_size);
     if (iter->kinfo_procs == NULL) {
-        if (!iterator_error_reported) {
+        if (verbose_diagnostics_enabled()) {
             fprintf(stderr, "Memory allocation failed for the process list\n");
-            iterator_error_reported = 1;
         }
         close_process_iterator(iter);
         return -1;
     }
     memcpy(iter->kinfo_procs, proc_snapshot, snapshot_size);
     iter->current_index = 0;
-    iterator_error_reported = 0;
     return 0;
 }
 
@@ -379,7 +370,6 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         if (read_result == PROCESS_ITER_ERROR) {
             return PROCESS_ITER_ERROR;
         }
-        clear_process_read_error_streak();
         if (read_result != 0) {
             return -1;
         }
@@ -405,12 +395,10 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
             return PROCESS_ITER_ERROR;
         }
         if (read_result == 0) {
-            clear_process_read_error_streak();
             return 0;
         }
     }
 
-    clear_process_read_error_streak();
     return -1;
 }
 
