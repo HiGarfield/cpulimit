@@ -150,6 +150,9 @@ int process_name_has_non_init_match(const char *process_name) {
     if (process_name == NULL || process_name[0] == '\0') {
         return -1;
     }
+    if (get_file_basename(process_name)[0] == '\0') {
+        return 0;
+    }
     proc = (struct process *)malloc(sizeof(*proc));
     if (proc == NULL) {
         return -1;
@@ -278,13 +281,13 @@ pid_t find_process_by_name(const char *process_name) {
     if (process_name == NULL || process_name[0] == '\0') {
         return 0;
     }
+    if (get_file_basename(process_name)[0] == '\0') {
+        return 0;
+    }
 
     full_path_cmp = process_name[0] == '/';
     process_cmp_name =
         full_path_cmp ? process_name : get_file_basename(process_name);
-    if (process_cmp_name[0] == '\0') {
-        return 0;
-    }
     proc = (struct process *)malloc(sizeof(struct process));
     if (proc == NULL) {
         report_finder_diagnostic(&find_diagnostic,

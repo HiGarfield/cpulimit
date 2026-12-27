@@ -12801,7 +12801,7 @@ static void test_process_finder_find_by_name_reports_permission_denied(void) {
 static void test_process_name_matches_cmd_rejects_empty_basename(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
     pid_t found;
-    int same, valid;
+    int same, valid, has_found;
 
     assert(frame != NULL);
     memset(frame, 0, sizeof(*frame));
@@ -12812,6 +12812,10 @@ static void test_process_name_matches_cmd_rejects_empty_basename(void) {
     seam_push_frame(frame, 1);
     seam_active = 1;
     found = find_process_by_name("/");
+    has_found = process_name_has_non_init_match("/");
+    assert(found == 0);
+    assert(has_found == 0);
+    assert(seam_frames_served == 0);
     seam_active = 0;
     seam_reset();
     free(frame);
