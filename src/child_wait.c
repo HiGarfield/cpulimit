@@ -188,7 +188,11 @@ int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                         printf("Process %ld timed out, sending SIGKILL\n",
                                (long)child_pid);
                     }
-                    signal_command(child_pid, SIGKILL, verbose);
+                    if (signal_command(child_pid, SIGKILL, verbose) != 0) {
+                        fprintf(stderr, "Error: cannot kill child PID %ld\n",
+                                (long)child_pid);
+                        return EXIT_FAILURE;
+                    }
                     kill_sent = 1;
                 }
             }

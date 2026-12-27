@@ -18840,6 +18840,84 @@ static void test_child_wait_escalation_survives_clock_rewind(void) {
 }
 
 /**
+ * @brief An undeliverable escalation SIGKILL must fail instead of polling on
+ *
+ * @note Both deliveries of the escalation SIGKILL (process group and direct
+ *       child) are refused with EPERM. The polling loop must return failure
+ *       rather than waiting forever for a child that was never killed. The
+ *       wrapper's alarm turns the old infinite loop into a test failure.
+ */
+static void test_child_wait_fails_when_escalation_unsignallable(void) {
+    int report_pipe[2], status, pipe_ret, exited, exit_code;
+    pid_t wrapper, target = 0, waited;
+    ssize_t got;
+
+    pipe_ret = pipe(report_pipe);
+    assert(pipe_ret == 0);
+    fflush(stdout);
+    fflush(stderr);
+    wrapper = fork();
+    assert(wrapper >= 0);
+    if (wrapper == 0) {
+        struct cpulimit_cfg cfg;
+        int result, target_status, reaped;
+        pid_t target_child;
+
+        close(report_pipe[0]);
+        alarm(3);
+        target_child = fork();
+        assert(target_child >= 0);
+        if (target_child == 0) {
+            alarm(10);
+            for (;;) {
+                pause();
+            }
+        }
+        if (write(report_pipe[1], &target_child, sizeof(target_child)) !=
+            (ssize_t)sizeof(target_child)) {
+            kill(target_child, SIGKILL);
+            _exit(1);
+        }
+        close(report_pipe[1]);
+        close(STDERR_FILENO);
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.cpu_limit = 0.5;
+        seam_reset();
+        seam_active = 1;
+        seam_fail_call = 1;
+        seam_fail_span = 2;
+        seam_fail_sig = SIGKILL;
+        seam_fail_errno = EPERM;
+        result = collect_child_exit_status(target_child, &cfg, 1);
+        seam_active = 0;
+        seam_reset();
+        kill(target_child, SIGKILL);
+        do {
+            reaped = waitpid(target_child, &target_status, 0);
+        } while (reaped < 0 && errno == EINTR);
+        if (result != EXIT_FAILURE || reaped != target_child) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    close(report_pipe[1]);
+    got = read(report_pipe[0], &target, sizeof(target));
+    close(report_pipe[0]);
+    assert(got == (ssize_t)sizeof(target));
+
+    waited = waitpid(wrapper, &status, 0);
+    assert(waited == wrapper);
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        kill(target, SIGKILL);
+    }
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == 0);
+}
+
+/**
  * @brief A clock error after forwarding termination must still reap the child
  *
  * @note Once termination has been forwarded, an immediate clock failure may
@@ -25465,6 +25543,7 @@ static void run_limiter_module_tests(void) {
     RUN_TEST(test_exec_child_flushes_output_and_runs_atexit);
     RUN_TEST(test_child_wait_sigkill_escalation);
     RUN_TEST(test_child_wait_escalation_survives_clock_rewind);
+    RUN_TEST(test_child_wait_fails_when_escalation_unsignallable);
     RUN_TEST(test_child_wait_clock_failure_after_forward);
     RUN_TEST(test_child_wait_resumes_on_clock_failure);
     RUN_TEST(test_child_wait_reaps_child_on_clock_failure);
