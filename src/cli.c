@@ -59,7 +59,7 @@ static void print_usage(FILE *stream, const struct cpulimit_cfg *cfg) {
         (long)ncpu * 100L);
     fprintf(
         stream,
-        "    -v, --verbose              show control statistics, progress, and non-fatal diagnostics\n");
+        "    -v, --verbose              show statistics, progress, and diagnostics\n");
     fprintf(
         stream,
         "    -z, --lazy                 exit if the target process is not running\n");

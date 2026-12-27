@@ -82,13 +82,13 @@ interchangeable; only the trailing link flag differs per platform
 
 ### Options
 
-| Option                  | Description                                                   |
-| ----------------------- | ------------------------------------------------------------- |
-| -l LIMIT, --limit=LIMIT | CPU percentage limit, range (0, N_CPU*100]                    |
-| -v, --verbose           | show control statistics, progress, and non-fatal diagnostics  |
-| -z, --lazy              | exit if the target process is not running                     |
-| -i, --include-children  | limit total CPU usage of target and descendants               |
-| -h, --help              | display this help message and exit                            |
+| Option                  | Description                                     |
+| ----------------------- | ----------------------------------------------- |
+| -l LIMIT, --limit=LIMIT | CPU percentage limit, range (0, N_CPU*100]      |
+| -v, --verbose           | show statistics, progress, and diagnostics      |
+| -z, --lazy              | exit if the target process is not running       |
+| -i, --include-children  | limit total CPU usage of target and descendants |
+| -h, --help              | display this help message and exit              |
 
 ### Output
 
