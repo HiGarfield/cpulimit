@@ -323,10 +323,12 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
         int resolved = resolve_target(cfg, pid_mode, lazy_mode, &found_pid);
 
         if (resolved == TARGET_UNCONTROLLABLE || resolved == TARGET_NOT_FOUND) {
+            scan_failures = 0;
             if (lazy_mode) {
                 exit_status = EXIT_FAILURE;
             }
         } else if (found_pid == getpid()) {
+            scan_failures = 0;
             /* Never limit cpulimit itself; a watch run keeps looking. */
             if (lazy_mode || cfg->verbose) {
                 fprintf(stderr,
@@ -348,6 +350,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                                                     &target_start_time);
             }
             if (name_check > 0) {
+                scan_failures = 0;
                 /* -e may have matched a recycled PID. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(
@@ -362,6 +365,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
             } else if (name_check < 0 ||
                        (!pid_mode && start_time_matches(target_start_time,
                                                         UNKNOWN_START_TIME))) {
+                scan_failures = 0;
                 /* An unverified PID must not be limited. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(
