@@ -449,8 +449,6 @@ int process_has_other_name(pid_t pid, const char *process_name,
     struct process_iterator iter;
     struct process_filter filter;
     struct process *proc;
-    const char *process_cmp_name;
-    int full_path_cmp;
     int other_name = 0;
     int scan_rc;
     int close_rc;
@@ -458,13 +456,8 @@ int process_has_other_name(pid_t pid, const char *process_name,
     if (start_time != NULL) {
         *start_time = UNKNOWN_START_TIME;
     }
-    if (pid <= 1 || process_name == NULL || process_name[0] == '\0') {
-        return -1;
-    }
-    full_path_cmp = process_name[0] == '/';
-    process_cmp_name =
-        full_path_cmp ? process_name : get_file_basename(process_name);
-    if (process_cmp_name[0] == '\0') {
+    if (pid <= 1 || process_name == NULL || process_name[0] == '\0' ||
+        get_file_basename(process_name)[0] == '\0') {
         return -1;
     }
     proc = (struct process *)malloc(sizeof(struct process));

@@ -12824,6 +12824,37 @@ static void test_process_name_matches_cmd_rejects_empty_basename(void) {
 }
 
 /**
+ * @brief Name verification rejects a match name with an empty basename
+ *
+ * @note process_name_matches_cmd() never matches an empty basename, so a
+ *       name like "/" or "dir/" cannot confirm or refute the owner's name.
+ *       It must answer unknown (-1) instead of reporting a different
+ *       executable after comparing against no name.
+ */
+static void test_process_has_other_name_rejects_empty_basename(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    int slash_ret, trailing_ret;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    strcpy(frame->command, "busy");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    slash_ret = process_has_other_name((pid_t)SEAM_TARGET_PID, "/", NULL);
+    trailing_ret = process_has_other_name((pid_t)SEAM_TARGET_PID, "dir/", NULL);
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(slash_ret == -1);
+    assert(trailing_ret == -1);
+}
+
+/**
  * @brief An argv[0]-read EIO on one process must not abort a name scan
  *
  * @note XNU returns EIO from KERN_PROCARGS2 when it cannot copy the target's
@@ -25098,6 +25129,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_finder_find_by_pid_reports_eacces);
     RUN_TEST(test_process_finder_find_by_name_reports_permission_denied);
     RUN_TEST(test_process_name_matches_cmd_rejects_empty_basename);
+    RUN_TEST(test_process_has_other_name_rejects_empty_basename);
 #if defined(__APPLE__)
     RUN_TEST(test_apple_finder_skips_argv0_eio);
 #endif
