@@ -312,8 +312,14 @@ int limit_process(pid_t pid, double cpu_limit, int include_children,
         /* WORK PHASE: allow the group to run. */
         if (work_time.tv_sec > 0 || work_time.tv_nsec > 0) {
             if (is_stopped) {
-                process_set_send_signal(&proc_set, SIGCONT, verbose);
+                int work_resume_failed;
+                work_resume_failed =
+                    process_set_send_signal(&proc_set, SIGCONT, verbose);
                 is_stopped = 0;
+                /* Do not let a later scan erase a member still stopped. */
+                if (work_resume_failed > 0) {
+                    break;
+                }
                 /* An empty group ends this attempt. */
                 if (process_set_is_empty(&proc_set)) {
                     break;

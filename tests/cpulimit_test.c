@@ -15541,6 +15541,56 @@ static void test_limit_process_unrecorded_stop_undo_failure(void) {
 }
 
 /**
+ * @brief A failed work-phase resume must stop the loop before the next stop
+ *
+ * @note A member left stopped when its work-phase SIGCONT fails must not be
+ *       followed by another SIGSTOP without a successful resume in between.
+ *       The failure also has to reach the cleanup path immediately so a later
+ *       scan cannot discard the member's suspension state. Without the break
+ *       the loop keeps going and records a second SIGSTOP for the member.
+ */
+static void test_limit_process_stops_after_failed_work_resume(void) {
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(*frame));
+    int status, stop_count, idx;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = (pid_t)1;
+    frame->cpu_time = 100.0;
+    frame->start_time = 10.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1); /* initial scan */
+    seam_push_frame(frame, 1); /* first work/sleep cycle */
+    seam_push_frame(frame, 1); /* second cycle: resume failure */
+    seam_start_time_default = frame->start_time;
+    seam_active = 1;
+    seam_fail_call = 2;
+    seam_fail_span = 1;
+    seam_fail_sig = SIGCONT;
+    seam_fail_errno = EPERM;
+
+    status =
+        limit_process((pid_t)SEAM_TARGET_PID, 0.5, 0, 0, UNKNOWN_START_TIME);
+    stop_count = 0;
+    for (idx = 0; idx < (int)seam_signal_count; idx++) {
+        if (seam_signals[idx].pid == (pid_t)SEAM_TARGET_PID &&
+            seam_signals[idx].sig == SIGSTOP) {
+            stop_count++;
+        }
+    }
+
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(status == LIMIT_PROCESS_OK);
+    assert(stop_count == 1);
+}
+
+/**
  * @brief CLI must reject "-p 1" (PID 1 / init is never a target)
  *
  * @note cpulimit must never send a kill to PID 1 on any platform, so the input
@@ -22721,6 +22771,7 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_limit_process_deferred_resume_failure);
     RUN_TEST(test_limit_process_deferred_resume_esrch_is_ok);
     RUN_TEST(test_limit_process_unrecorded_stop_undo_failure);
+    RUN_TEST(test_limit_process_stops_after_failed_work_resume);
 }
 
 /**
