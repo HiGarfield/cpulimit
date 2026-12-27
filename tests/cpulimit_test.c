@@ -23748,8 +23748,14 @@ static void test_limit_process_scan_failed_and_stranded(void) {
      * one.
      */
     seam_fail_update_after = 5;
-    /* Every SIGCONT fails with EPERM, so the closing resume cannot succeed. */
-    seam_fail_call = 1;
+    /*
+     * Five control cycles run before the sixth update fails: the first
+     * stops the child, and the next four each resume and stop it (nine
+     * kill() calls). Failing only from the tenth call, the cleanup SIGCONT,
+     * lets those cycles succeed and leaves the failed resume as the
+     * stranded member.
+     */
+    seam_fail_call = 10;
     seam_fail_span = 1000000;
     seam_fail_errno = EPERM;
     seam_fail_sig = SIGCONT;
