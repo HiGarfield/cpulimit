@@ -64,7 +64,10 @@ static void kill_and_reap_child(pid_t child_pid) {
     if (child_pid <= 1) {
         return;
     }
-    kill(child_pid, SIGKILL);
+    if (kill(child_pid, SIGKILL) != 0 && errno != ESRCH) {
+        fprintf(stderr, "Error: cannot kill child PID %ld\n", (long)child_pid);
+        return;
+    }
     do {
         wait_result = waitpid(child_pid, NULL, 0);
     } while (wait_result == -1 && errno == EINTR);

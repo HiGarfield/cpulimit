@@ -37,7 +37,8 @@ extern "C" {
  *
  * @param child_pid PID of the forked child.
  * @param sync_read_fd Read end of the exec synchronization pipe.
- * @return 0 on success, -1 on error (the child is killed and reaped).
+ * @return 0 on success, -1 on error (the child is killed and reaped when
+ *         its cleanup SIGKILL can be delivered).
  *
  * Reads the readiness byte written after setpgid() and handler reset, then
  * drains the pipe to EOF: FD_CLOEXEC closes the write end on a successful
@@ -49,7 +50,9 @@ extern "C" {
  *       signal-forwarding path; a stalled one is killed and reaped after
  *       a short grace period. An invalid PID (<= 1) is rejected immediately
  *       after closing sync_read_fd when it is non-negative. A negative
- *       sync_read_fd is rejected without touching the child.
+ *       sync_read_fd is rejected without touching the child. If the cleanup
+ *       SIGKILL cannot be delivered the error is reported and the function
+ *       returns without blocking on a still-running child.
  */
 int wait_for_child_exec(pid_t child_pid, int sync_read_fd);
 

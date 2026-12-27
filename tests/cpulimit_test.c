@@ -18997,6 +18997,88 @@ static void test_child_wait_clock_recovery_fails_when_kill_unsignallable(void) {
 }
 
 /**
+ * @brief An undeliverable cleanup SIGKILL must fail without blocking
+ *
+ * @note wait_for_child_exec() kills and reaps a child that cannot finish its
+ *       setup. If that SIGKILL cannot be delivered, waiting for the still
+ *       running child would hang forever; the call must report failure and
+ *       return promptly instead.
+ */
+static void test_exec_sync_cleanup_fails_when_kill_unsignallable(void) {
+    int report_pipe[2], status, pipe_ret, exited, exit_code;
+    pid_t wrapper, target = 0, waited;
+    ssize_t got;
+
+    pipe_ret = pipe(report_pipe);
+    assert(pipe_ret == 0);
+    fflush(stdout);
+    fflush(stderr);
+    wrapper = fork();
+    assert(wrapper >= 0);
+    if (wrapper == 0) {
+        int sync_pipe[2], target_status, reaped, result;
+        pid_t target_child;
+
+        close(report_pipe[0]);
+        alarm(3);
+        pipe_ret = pipe(sync_pipe);
+        assert(pipe_ret == 0);
+        target_child = fork();
+        assert(target_child >= 0);
+        if (target_child == 0) {
+            close(sync_pipe[0]);
+            close(report_pipe[1]);
+            if (write(sync_pipe[1], "B", 1) != 1) {
+                _exit(1);
+            }
+            alarm(10);
+            for (;;) {
+                pause();
+            }
+        }
+        close(sync_pipe[1]);
+        if (write(report_pipe[1], &target_child, sizeof(target_child)) !=
+            (ssize_t)sizeof(target_child)) {
+            kill(target_child, SIGKILL);
+            _exit(1);
+        }
+        close(report_pipe[1]);
+        close(STDERR_FILENO);
+        seam_reset();
+        seam_active = 1;
+        seam_fail_call = 1;
+        seam_fail_span = 1;
+        seam_fail_sig = SIGKILL;
+        seam_fail_errno = EPERM;
+        result = wait_for_child_exec(target_child, sync_pipe[0]);
+        seam_active = 0;
+        seam_reset();
+        kill(target_child, SIGKILL);
+        do {
+            reaped = waitpid(target_child, &target_status, 0);
+        } while (reaped < 0 && errno == EINTR);
+        if (result == 0 || reaped != target_child) {
+            _exit(1);
+        }
+        _exit(0);
+    }
+    close(report_pipe[1]);
+    got = read(report_pipe[0], &target, sizeof(target));
+    close(report_pipe[0]);
+    assert(got == (ssize_t)sizeof(target));
+
+    waited = waitpid(wrapper, &status, 0);
+    assert(waited == wrapper);
+    if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) {
+        kill(target, SIGKILL);
+    }
+    exited = WIFEXITED(status);
+    assert(exited);
+    exit_code = WEXITSTATUS(status);
+    assert(exit_code == 0);
+}
+
+/**
  * @brief A clock error after forwarding termination must still reap the child
  *
  * @note Once termination has been forwarded, an immediate clock failure may
@@ -25993,6 +26075,7 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_resume_gate_silent_without_verbose);
     RUN_TEST(test_direct_kills_ignore_pid_one);
     RUN_TEST(test_exec_sync_rejects_invalid_child_pid);
+    RUN_TEST(test_exec_sync_cleanup_fails_when_kill_unsignallable);
     RUN_TEST(test_exec_sync_rejects_invalid_read_fd);
     RUN_TEST(test_limiter_pid_or_exe_mode_rejects_missing_target);
     RUN_TEST(test_process_has_other_name_rejects_pid_one);
