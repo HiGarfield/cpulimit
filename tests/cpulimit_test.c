@@ -24947,6 +24947,45 @@ test_process_has_other_name_close_failure_unknowns_start_time(void) {
 }
 
 /**
+ * @brief A failed close keeps a different name from confirming a mismatch
+ *
+ * @note process_has_other_name() returned 1 when the scanned entry named a
+ *       different executable and closing the iterator failed. The tri-state
+ *       contract reserves 1 for a confirmed mismatch from a clean probe, so
+ *       a failed close must answer unknown (-1) and clear the identity
+ *       output regardless of what the scanned entry said.
+ */
+static void test_process_has_other_name_close_failure_stays_unknown(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    double start_time;
+    int result, matches;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = 1234.0;
+    strcpy(frame->command, "other");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    seam_close_fails = 1;
+    start_time = 9999.0;
+    test_mute_output();
+    result =
+        process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", &start_time);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(result == -1);
+    matches = start_time_matches(start_time, UNKNOWN_START_TIME);
+    assert(matches == 1);
+}
+
+/**
  * @brief Verification close failures are reported only in verbose mode
  *
  * @note A failed iterator close during name verification is a non-fatal probe
@@ -25409,6 +25448,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_process_has_other_name_truncated_is_unknown);
     RUN_TEST(test_process_has_other_name_wrong_pid_is_unknown);
     RUN_TEST(test_process_has_other_name_close_failure_unknowns_start_time);
+    RUN_TEST(test_process_has_other_name_close_failure_stays_unknown);
     RUN_TEST(test_process_has_other_name_close_error_only_in_verbose);
     RUN_TEST(test_finder_verification_diagnostics_only_in_verbose);
     RUN_TEST(test_find_by_name_diagnostics_only_in_verbose);

@@ -417,8 +417,9 @@ pid_t find_process_by_name(const char *process_name) {
  * @return 1 when a different executable is confirmed, 0 when a completed
  *         scan confirms the expected one, -1 when the answer is unknown.
  *
- * @note A failed scan, setup or close must not be read as "same name": the
- *       PID may have been recycled and must not be limited on that guess.
+ * @note A failed scan, setup or close must not be read as "same name" or
+ *       as a confirmed different name: the PID may have been recycled and
+ *       must not be limited on that guess.
  */
 int process_has_other_name(pid_t pid, const char *process_name,
                            double *start_time) {
@@ -486,7 +487,7 @@ int process_has_other_name(pid_t pid, const char *process_name,
         if (start_time != NULL) {
             *start_time = UNKNOWN_START_TIME;
         }
-        return other_name > 0 ? 1 : -1;
+        return -1;
     }
     return other_name;
 }
