@@ -452,15 +452,20 @@ int process_has_other_name(pid_t pid, const char *process_name,
     }
     scan_rc = get_next_process(&iter, proc);
     if (scan_rc == 0) {
-        if (start_time != NULL) {
-            *start_time = proc->start_time;
-        }
-        if (proc->command_truncated) {
-            /* A truncated argv[0] cannot confirm either outcome. */
+        if (proc->pid != pid) {
+            /* An entry for another PID cannot identify this one. */
             other_name = -1;
-        } else if (!process_name_matches_cmd(process_name, proc->command,
-                                             proc->command_truncated)) {
-            other_name = 1;
+        } else {
+            if (start_time != NULL) {
+                *start_time = proc->start_time;
+            }
+            if (proc->command_truncated) {
+                /* A truncated argv[0] cannot confirm either outcome. */
+                other_name = -1;
+            } else if (!process_name_matches_cmd(process_name, proc->command,
+                                                 proc->command_truncated)) {
+                other_name = 1;
+            }
         }
     }
     free(proc);

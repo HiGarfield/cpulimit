@@ -24840,6 +24840,42 @@ static void test_process_has_other_name_truncated_is_unknown(void) {
 }
 
 /**
+ * @brief An entry for another PID cannot verify the requested process
+ *
+ * @note process_has_other_name() trusted the single-PID iterator to return
+ *       only the requested PID. A mismatched entry was matched by name and
+ *       exposed its start time as the requested PID's identity. Such an
+ *       entry must answer unknown and must not publish an identity.
+ */
+static void test_process_has_other_name_wrong_pid_is_unknown(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    double start_time = 9999.0;
+    int result, matches;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID + 1;
+    frame->ppid = 1;
+    frame->start_time = 4321.0;
+    strcpy(frame->command, "busy");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    result =
+        process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", &start_time);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    matches = start_time_matches(start_time, UNKNOWN_START_TIME);
+    assert(result == -1);
+    assert(matches == 1);
+}
+
+/**
  * @brief A failed close invalidates the identity read with the name
  *
  * @note process_has_other_name() wrote the frame's start time before closing
@@ -25338,6 +25374,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_distinct_errors_only_in_verbose);
     RUN_TEST(test_process_has_other_name_tristate);
     RUN_TEST(test_process_has_other_name_truncated_is_unknown);
+    RUN_TEST(test_process_has_other_name_wrong_pid_is_unknown);
     RUN_TEST(test_process_has_other_name_close_failure_unknowns_start_time);
     RUN_TEST(test_process_has_other_name_close_error_only_in_verbose);
     RUN_TEST(test_finder_verification_diagnostics_only_in_verbose);
