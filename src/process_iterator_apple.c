@@ -434,6 +434,11 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         iter->current_index = iter->proc_count = 1;
         return 0;
     }
+    /* The single-PID path stores no snapshot for a general filter. */
+    if (iter->pid_list == NULL) {
+        iter->current_index = iter->proc_count = 0;
+        return -1;
+    }
     while (iter->current_index < iter->proc_count) {
         int read_result;
         pid_t pid = iter->pid_list[iter->current_index++];

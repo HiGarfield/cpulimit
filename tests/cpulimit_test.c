@@ -4133,6 +4133,40 @@ static void test_process_iterator_null_proc_dir_guard(void) {
 #endif
 }
 
+/**
+ * @brief A changed filter must not dereference an absent snapshot
+ *
+ * @note Every backend skips building a snapshot for the single-PID filter.
+ *       Switching that iterator to general mode without reinitialising used
+ *       to dereference a NULL platform snapshot on macOS and FreeBSD; all
+ *       backends must end the iteration cleanly instead.
+ */
+static void test_process_iterator_filter_change_guard(void) {
+    struct process_iterator iter;
+    struct process_filter filter;
+    struct process *proc;
+    int ret;
+
+    proc = (struct process *)malloc(sizeof(struct process));
+    assert(proc != NULL);
+
+    filter.pid = getpid();
+    filter.include_children = 0;
+    filter.read_cmd = 0;
+    ret = init_process_iterator(&iter, &filter);
+    assert(ret == 0);
+
+    filter.pid = 0;
+    ret = get_next_process(&iter, proc);
+    assert(ret == -1);
+    ret = get_next_process(&iter, proc);
+    assert(ret == -1);
+
+    ret = close_process_iterator(&iter);
+    assert(ret == 0);
+    free(proc);
+}
+
 /***************************************************************************
  * CLI MODULE TESTS
  ***************************************************************************/
@@ -24464,6 +24498,7 @@ static void run_process_iterator_module_tests(void) {
     RUN_TEST(test_process_iterator_with_children);
     RUN_TEST(test_process_iterator_close_null_dip);
     RUN_TEST(test_process_iterator_null_proc_dir_guard);
+    RUN_TEST(test_process_iterator_filter_change_guard);
 }
 
 /**

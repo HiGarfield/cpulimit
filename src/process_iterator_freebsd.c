@@ -377,6 +377,11 @@ int get_next_process(struct process_iterator *iter, struct process *proc) {
         return 0;
     }
 
+    /* The single-PID path stores no snapshot for a general filter. */
+    if (iter->kinfo_procs == NULL) {
+        iter->current_index = iter->proc_count = 0;
+        return -1;
+    }
     while (iter->current_index < iter->proc_count) {
         int read_result;
         struct kinfo_proc *kproc = &iter->kinfo_procs[iter->current_index++];
