@@ -12505,8 +12505,8 @@ int cpulimit_test_getloadavg(double *loadavg, int nelem);
 double cpulimit_test_get_process_start_time(pid_t pid);
 struct list_node *cpulimit_test_add_list_elem(struct list *lst, void *elem);
 #if defined(__APPLE__)
-int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp,
-                         size_t *oldlenp, void *newp, size_t newlen);
+int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+                         void *newp, size_t newlen);
 #endif
 
 /* NOLINTEND(misc-use-internal-linkage) */
@@ -15671,8 +15671,7 @@ static void test_limit_process_unrecorded_stop_transient_undo_failure(void) {
  *       the loop keeps going and records a second SIGSTOP for the member.
  */
 static void test_limit_process_stops_after_failed_work_resume(void) {
-    struct seam_proc *frame =
-        (struct seam_proc *)malloc(sizeof(*frame));
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
     int status, stop_count, idx;
 
     assert(frame != NULL);
@@ -17349,11 +17348,10 @@ void *cpulimit_test_malloc(size_t size) {
  * errno; every other call is forwarded to the real sysctl().
  */
 /* cppcheck-suppress unusedFunction */
-int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp,
-                         size_t *oldlenp, void *newp, size_t newlen) {
+int cpulimit_test_sysctl(int *name, u_int namelen, void *oldp, size_t *oldlenp,
+                         void *newp, size_t newlen) {
     if (seam_sysctl_errno != 0 && namelen >= 3 && name[0] == CTL_KERN &&
-        name[1] == KERN_PROCARGS2 &&
-        (pid_t)name[2] == seam_sysctl_pid) {
+        name[1] == KERN_PROCARGS2 && (pid_t)name[2] == seam_sysctl_pid) {
         errno = seam_sysctl_errno;
         return -1;
     }
