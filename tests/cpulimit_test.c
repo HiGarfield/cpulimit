@@ -24807,6 +24807,39 @@ static void test_process_has_other_name_tristate(void) {
 }
 
 /**
+ * @brief A truncated command name makes verification unknown, not different
+ *
+ * @note process_has_other_name() answered 1 ("different executable
+ *       confirmed") for a truncated argv[0] because the shared matcher
+ *       returns no match for it. The tail that could still name the expected
+ *       program is unavailable, so the tri-state answer must be -1 (unknown).
+ */
+static void test_process_has_other_name_truncated_is_unknown(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    int result;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = 1234.0;
+    strcpy(frame->command, "busy");
+    frame->command_truncated = 1;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    test_mute_output();
+    result = process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", NULL);
+    test_unmute_output();
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    assert(result == -1);
+}
+
+/**
  * @brief A failed close invalidates the identity read with the name
  *
  * @note process_has_other_name() wrote the frame's start time before closing
@@ -25208,6 +25241,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_find_by_name_reports_init_error_only_in_verbose);
     RUN_TEST(test_find_by_name_distinct_errors_only_in_verbose);
     RUN_TEST(test_process_has_other_name_tristate);
+    RUN_TEST(test_process_has_other_name_truncated_is_unknown);
     RUN_TEST(test_process_has_other_name_close_failure_unknowns_start_time);
     RUN_TEST(test_process_has_other_name_close_error_only_in_verbose);
     RUN_TEST(test_finder_verification_diagnostics_only_in_verbose);

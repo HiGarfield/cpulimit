@@ -447,8 +447,11 @@ int process_has_other_name(pid_t pid, const char *process_name,
         if (start_time != NULL) {
             *start_time = proc->start_time;
         }
-        if (!process_name_matches_cmd(process_name, proc->command,
-                                      proc->command_truncated)) {
+        if (proc->command_truncated) {
+            /* A truncated argv[0] cannot confirm either outcome. */
+            other_name = -1;
+        } else if (!process_name_matches_cmd(process_name, proc->command,
+                                             proc->command_truncated)) {
             other_name = 1;
         }
     }
@@ -470,7 +473,7 @@ int process_has_other_name(pid_t pid, const char *process_name,
         if (start_time != NULL) {
             *start_time = UNKNOWN_START_TIME;
         }
-        return other_name ? 1 : -1;
+        return other_name > 0 ? 1 : -1;
     }
     return other_name;
 }
