@@ -67,6 +67,11 @@ int run_command_mode(const struct cpulimit_cfg *cfg) {
     if (cfg == NULL) {
         return EXIT_FAILURE;
     }
+    if (cfg->command_args == NULL || cfg->command_args[0] == NULL ||
+        cfg->command_args[0][0] == '\0') {
+        fprintf(stderr, "Error: no command specified\n");
+        return EXIT_FAILURE;
+    }
     set_verbose_diagnostics(cfg->verbose);
 
     /* The parent's read waits for FD_CLOEXEC to close the write end. */

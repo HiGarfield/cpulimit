@@ -173,6 +173,14 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
         close(sync_write_fd);
         exit(EXIT_FAILURE);
     }
+    if (cfg->command_args == NULL || cfg->command_args[0] == NULL ||
+        cfg->command_args[0][0] == '\0') {
+        ignore_sigpipe_for_diagnostics();
+        fprintf(stderr, "Error: no command specified\n");
+        close(sync_read_fd);
+        close(sync_write_fd);
+        exit(EXIT_FAILURE);
+    }
 
     /* Lead a new process group so signals reach the whole command tree. */
     if (setpgid(0, 0) < 0) {
@@ -200,10 +208,6 @@ void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
 
     /* Detect an inaccessible shebang interpreter before exec. */
     /* Valgrind cannot recover from a failed intercepted execve(). */
-    if (cfg->command_args == NULL || cfg->command_args[0] == NULL) {
-        close(sync_write_fd);
-        goto error_out;
-    }
     check_path = cfg->command_args[0];
     resolved = (char *)malloc(PATH_MAX);
     if (resolved == NULL) {

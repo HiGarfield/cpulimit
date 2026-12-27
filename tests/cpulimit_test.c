@@ -26439,6 +26439,172 @@ static void test_exec_sync_rejects_invalid_read_fd(void) {
     assert(exit_code == EXIT_SUCCESS);
 }
 
+/**
+ * @brief A command configuration with no command must be rejected
+ *
+ * @note A NULL or empty command argument list let command mode enter the
+ *       fork/sync path, where the child announced setup success before
+ *       failing. The invalid configuration must fail immediately with a
+ *       diagnostic for NULL, NULL argv[0] and an empty command name.
+ */
+static void test_limiter_command_mode_rejects_missing_command(void) {
+    int err_pipe[2], status, assert_rc, exited, exit_code, seen = 0;
+    pid_t pid, waited;
+    size_t total = 0;
+    char *capture;
+    const char *walk;
+
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    fflush(stdout);
+    fflush(stderr);
+    pid = fork();
+    assert(pid >= 0);
+    if (pid == 0) {
+        struct cpulimit_cfg cfg;
+        char *args_null[1];
+        char *args_empty[2];
+        char arg_empty[] = "";
+        int dup_result, mode_result;
+
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        close(STDOUT_FILENO);
+        alarm(5);
+        args_null[0] = NULL;
+        args_empty[1] = NULL;
+        memset(&cfg, 0, sizeof(cfg));
+        cfg.program_name = "test";
+        cfg.command_mode = 1;
+        cfg.cpu_limit = 0.5;
+        cfg.command_args = NULL;
+        mode_result = run_command_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(1);
+        }
+        cfg.command_args = args_null;
+        mode_result = run_command_mode(&cfg);
+        if (mode_result != EXIT_FAILURE) {
+            _exit(2);
+        }
+        args_empty[0] = arg_empty;
+        cfg.command_args = args_empty;
+        mode_result = run_command_mode(&cfg);
+        _exit(mode_result == EXIT_FAILURE ? EXIT_SUCCESS : EXIT_FAILURE);
+    }
+    close(err_pipe[1]);
+
+    capture = (char *)malloc(1024);
+    assert(capture != NULL);
+    while (total < 1023) {
+        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(pid, &status, 0);
+    assert(waited == pid);
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    for (walk = strstr(capture, "Error: no command specified"); walk != NULL;
+         walk = strstr(walk + 1, "Error: no command specified")) {
+        seen++;
+    }
+    free(capture);
+
+    assert(exited);
+    assert(exit_code == EXIT_SUCCESS);
+    assert(seen == 3);
+}
+
+/**
+ * @brief A missing command must fail before child setup is announced
+ *
+ * @note exec_child_process() used to write its readiness byte and only then
+ *       check the command argument list, so the parent saw a successful
+ *       setup for a child that exited without exec. It must report the
+ *       missing command and close the synchronization pipe without writing
+ *       the readiness byte.
+ */
+static void test_exec_child_rejects_missing_command(void) {
+    int sync_pipe[2], err_pipe[2], status, assert_rc;
+    int dup_result, exited, exit_code;
+    pid_t child, waited;
+    char ready;
+    char capture[128];
+    size_t total = 0;
+    ssize_t sync_read, n_read;
+    struct cpulimit_cfg cfg;
+    const char *hit;
+
+    assert_rc = pipe(sync_pipe);
+    assert(assert_rc == 0);
+    assert_rc = pipe(err_pipe);
+    assert(assert_rc == 0);
+    memset(&cfg, 0, sizeof(cfg));
+    cfg.program_name = "test";
+    cfg.command_mode = 1;
+    cfg.cpu_limit = 0.5;
+    cfg.command_args = NULL;
+
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        close(err_pipe[0]);
+        dup_result = dup2(err_pipe[1], STDERR_FILENO);
+        if (dup_result < 0) {
+            _exit(EXIT_FAILURE);
+        }
+        close(err_pipe[1]);
+        alarm(5);
+        exec_child_process(&cfg, sync_pipe[0], sync_pipe[1]);
+        _exit(EXIT_FAILURE);
+    }
+    close(sync_pipe[1]);
+    close(err_pipe[1]);
+    alarm(5);
+    do {
+        sync_read = read(sync_pipe[0], &ready, 1);
+    } while (sync_read < 0 && errno == EINTR);
+    alarm(0);
+    close(sync_pipe[0]);
+    while (total < sizeof(capture) - 1) {
+        n_read =
+            read(err_pipe[0], capture + total, sizeof(capture) - 1 - total);
+        if (n_read < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n_read <= 0) {
+            break;
+        }
+        total += (size_t)n_read;
+    }
+    capture[total] = '\0';
+    close(err_pipe[0]);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+
+    exited = WIFEXITED(status);
+    exit_code = WEXITSTATUS(status);
+    hit = strstr(capture, "Error: no command specified");
+    assert(sync_read == 0);
+    assert(exited);
+    assert(exit_code == EXIT_FAILURE);
+    assert(hit != NULL);
+}
+
 static void run_timing_seam_tests(void) {
     printf("\n=== TIMING SEAM TESTS ===\n");
     RUN_TEST(test_seam_limit_process_is_deterministic);
@@ -26463,6 +26629,8 @@ static void run_timing_seam_tests(void) {
     RUN_TEST(test_child_wait_fails_when_stopped_child_unsignallable);
     RUN_TEST(test_child_wait_skips_invalid_child_pid);
     RUN_TEST(test_child_wait_null_cfg_reaps_child);
+    RUN_TEST(test_limiter_command_mode_rejects_missing_command);
+    RUN_TEST(test_exec_child_rejects_missing_command);
 }
 
 /**

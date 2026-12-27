@@ -40,7 +40,9 @@ extern "C" {
  * @param sync_write_fd Write end of the exec synchronization pipe.
  *
  * @note Never returns: the child either execs or calls exit(). A NULL cfg
- *       closes both synchronization descriptors and exits with failure.
+ *       closes both synchronization descriptors and exits with failure; a
+ *       missing or empty command name is reported and exits the same way
+ *       before the readiness byte is written.
  */
 void exec_child_process(const struct cpulimit_cfg *cfg, int sync_read_fd,
                         int sync_write_fd);
