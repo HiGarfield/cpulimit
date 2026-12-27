@@ -49,7 +49,8 @@ extern "C" {
  * After a quit signal is forwarded, SIGKILL escalation is requested once,
  * after CHILD_KILL_TIMEOUT_MS; an undeliverable escalation also returns
  * EXIT_FAILURE immediately. A clock failure resumes, escalates to SIGKILL
- * and reaps the direct child before returning EXIT_FAILURE.
+ * and reaps the direct child before returning EXIT_FAILURE; if that kill
+ * cannot be delivered it returns EXIT_FAILURE without blocking.
  */
 int collect_child_exit_status(pid_t child_pid, const struct cpulimit_cfg *cfg,
                               int signal_forwarded);

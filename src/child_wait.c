@@ -62,7 +62,10 @@ static void recover_child_on_clock_error(pid_t child_pid, int verbose) {
         return;
     }
     kill(child_pid, SIGCONT);
-    signal_command(child_pid, SIGKILL, verbose);
+    if (signal_command(child_pid, SIGKILL, verbose) != 0) {
+        fprintf(stderr, "Error: cannot kill child PID %ld\n", (long)child_pid);
+        return;
+    }
     do {
         waited = waitpid(child_pid, NULL, 0);
     } while (waited < 0 && errno == EINTR);
