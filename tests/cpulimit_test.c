@@ -26790,7 +26790,7 @@ static void test_limiter_command_mode_rejects_missing_command(void) {
     int err_pipe[2], status, assert_rc, exited, exit_code, seen = 0;
     pid_t pid, waited;
     size_t total = 0;
-    char *capture;
+    char capture[128];
     const char *walk;
 
     assert_rc = pipe(err_pipe);
@@ -26837,10 +26837,9 @@ static void test_limiter_command_mode_rejects_missing_command(void) {
     }
     close(err_pipe[1]);
 
-    capture = (char *)malloc(1024);
-    assert(capture != NULL);
-    while (total < 1023) {
-        ssize_t n_read = read(err_pipe[0], capture + total, 1023 - total);
+    while (total < sizeof(capture) - 1) {
+        ssize_t n_read =
+            read(err_pipe[0], capture + total, sizeof(capture) - 1 - total);
         if (n_read < 0 && errno == EINTR) {
             continue;
         }
@@ -26859,7 +26858,6 @@ static void test_limiter_command_mode_rejects_missing_command(void) {
          walk = strstr(walk + 1, "Error: no command specified")) {
         seen++;
     }
-    free(capture);
 
     assert(exited);
     assert(exit_code == EXIT_SUCCESS);
