@@ -23746,12 +23746,6 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_limit_process_prefers_replacement_over_scan_failure);
     RUN_TEST(test_process_set_start_time_matches_scales_tolerance);
     RUN_TEST(test_process_set_start_time_matches_rejects_nonfinite);
-    RUN_TEST(test_start_time_is_known_classifies_readings);
-    RUN_TEST(test_process_set_nonfinite_scan_start_is_unreadable);
-    RUN_TEST(test_process_set_nonfinite_expected_start_is_ignored);
-    RUN_TEST(test_process_set_nonfinite_scan_start_keeps_suspension);
-    RUN_TEST(test_process_set_nonfinite_identity_fails_open_sigcont);
-    RUN_TEST(test_record_stopped_pid_nonfinite_identity_keeps_known);
     RUN_TEST(test_process_set_resume_silent_when_pid_gone);
     RUN_TEST(test_process_set_init_fails_cleanly_on_scan_error);
     RUN_TEST(test_process_set_reports_incomplete_scan);
@@ -27494,6 +27488,22 @@ static void run_timing_seam_tests(void) {
 }
 
 /**
+ * @brief Run the invalid start-time identity seam tests
+ *
+ * @note Grouped separately so the process-set runner stays below the
+ *       clang-tidy readability-function-size threshold.
+ */
+static void run_start_time_seam_tests(void) {
+    printf("\n=== START-TIME SEAM TESTS ===\n");
+    RUN_TEST(test_start_time_is_known_classifies_readings);
+    RUN_TEST(test_process_set_nonfinite_scan_start_is_unreadable);
+    RUN_TEST(test_process_set_nonfinite_expected_start_is_ignored);
+    RUN_TEST(test_process_set_nonfinite_scan_start_keeps_suspension);
+    RUN_TEST(test_process_set_nonfinite_identity_fails_open_sigcont);
+    RUN_TEST(test_record_stopped_pid_nonfinite_identity_keeps_known);
+}
+
+/**
  * @brief Main test function
  *
  * @param argc Argument count
@@ -27553,6 +27563,7 @@ int main(int argc, char *argv[]) {
     run_limit_process_module_tests();
     run_limiter_module_tests();
     run_timing_seam_tests();
+    run_start_time_seam_tests();
 
     printf("\n=== ALL TESTS PASSED ===\n");
 
