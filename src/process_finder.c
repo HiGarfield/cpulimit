@@ -175,9 +175,21 @@ int process_name_has_non_init_match(const char *process_name) {
 }
 
 /**
+ * @brief Extract the PID from a PID or signed probe result.
+ *
+ * @param entry Positive PID or negative inaccessible-probe result.
+ * @return The PID magnitude.
+ */
+static pid_t candidate_pid(pid_t entry) {
+    return entry < 0 ? -entry : entry;
+}
+
+/**
  * @brief Tell whether no other candidate is an ancestor of this one.
  *
- * @param candidates Every PID that matched the name.
+ * @param candidates Every PID that matched the name, or the signed probe
+ *        result of each match (zero marks a vanished candidate and is
+ *        ignored).
  * @param count Number of candidates.
  * @param pid The candidate to test.
  * @return Non-zero when pid is the topmost of its family.
@@ -198,7 +210,8 @@ static int candidate_is_topmost(const pid_t *candidates, size_t count,
             break;
         }
         for (i = 0; i < count; i++) {
-            if (candidates[i] == parent && candidates[i] != pid) {
+            if (candidates[i] != 0 && parent != pid &&
+                candidate_pid(candidates[i]) == parent) {
                 return 0;
             }
         }
@@ -353,7 +366,7 @@ pid_t find_process_by_name(const char *process_name) {
         return 0;
     }
 
-    /* Re-probe the winner; a vanished one falls back. */
+    /* Re-probe every match; a vanished one falls back. */
     /* Rank survivors by controllability, then ancestry, then PID. */
     if (n_candidates == 0) {
         free(candidates);
@@ -365,34 +378,39 @@ pid_t find_process_by_name(const char *process_name) {
         free(candidates);
         return probe;
     }
+    /*
+     * Replace each slot with its signed probe result. Ranking then sees
+     * only live matches (a zero slot vanished), so a vanished ancestor no
+     * longer hides its surviving descendants from the topmost check.
+     */
+    for (i = 0; i < n_candidates; i++) {
+        if (candidates[i] == pid) {
+            candidates[i] = probe;
+        } else {
+            candidates[i] = find_process_by_pid(candidates[i]);
+        }
+    }
     best_pid = 0;
     best_probe = 0;
     best_topmost = 0;
-    if (probe < 0) {
-        best_pid = pid;
-        best_probe = probe;
-        best_topmost = candidate_is_topmost(candidates, n_candidates, pid);
-    }
     for (i = 0; i < n_candidates; i++) {
-        pid_t candidate = candidates[i];
+        pid_t candidate_probe = candidates[i];
+        pid_t candidate;
         int better, topmost;
-        if (candidate == pid) {
+        if (candidate_probe == 0) {
             continue;
         }
-        probe = find_process_by_pid(candidate);
-        if (probe == 0) {
-            continue;
-        }
+        candidate = candidate_pid(candidate_probe);
         topmost = candidate_is_topmost(candidates, n_candidates, candidate);
         if (best_pid == 0) {
             best_pid = candidate;
-            best_probe = probe;
+            best_probe = candidate_probe;
             best_topmost = topmost;
             continue;
         }
         /* Use the same keys as the scan so the fallback agrees with it. */
-        if ((probe > 0) != (best_probe > 0)) {
-            better = probe > 0;
+        if ((candidate_probe > 0) != (best_probe > 0)) {
+            better = candidate_probe > 0;
         } else if (topmost != best_topmost) {
             better = topmost;
         } else {
@@ -400,7 +418,7 @@ pid_t find_process_by_name(const char *process_name) {
         }
         if (better) {
             best_pid = candidate;
-            best_probe = probe;
+            best_probe = candidate_probe;
             best_topmost = topmost;
         }
     }

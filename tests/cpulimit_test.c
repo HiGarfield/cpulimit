@@ -13182,6 +13182,78 @@ static void test_find_by_name_keeps_every_candidate(void) {
 }
 
 /**
+ * @brief Fallback ranking must ignore candidates that already vanished
+ *
+ * @note The preferred match is the topmost ancestor. When it disappears
+ *       before its probe, the fallback still counted it as an ancestor of
+ *       its surviving child, so an unrelated candidate won on the topmost
+ *       key. The surviving child of the vanished parent must remain topmost
+ *       among the live matches and win on the smaller PID.
+ */
+static void test_find_by_name_fallback_ignores_vanished_ancestor(void) {
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(3 * sizeof(struct seam_proc));
+    const pid_t fake_other = (pid_t)INT_MAX;
+    const struct timespec settle = {0, 1000000L};
+    pid_t child, waited, result = 0;
+    int status, linked = 0, i;
+
+    assert(frame != NULL);
+    fflush(stdout);
+    fflush(stderr);
+    child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        for (;;) {
+            pause();
+        }
+    }
+    for (i = 0; i < 100; i++) {
+        if (getppid_of(child) == getpid()) {
+            linked = 1;
+            break;
+        }
+        sleep_timespec(&settle);
+    }
+
+    memset(frame, 0, 3 * sizeof(*frame));
+    frame[0].pid = getpid();
+    frame[0].ppid = (pid_t)1;
+    frame[0].start_time = 1.0;
+    strcpy(frame[0].command, "busy");
+    frame[1].pid = child;
+    frame[1].ppid = getpid();
+    frame[1].start_time = 2.0;
+    strcpy(frame[1].command, "busy");
+    frame[2].pid = fake_other;
+    frame[2].ppid = (pid_t)1;
+    frame[2].start_time = 3.0;
+    strcpy(frame[2].command, "busy");
+
+    if (linked) {
+        seam_reset();
+        seam_push_frame(frame, 3);
+        seam_active = 1;
+        /* The preferred candidate vanished before its probe. */
+        seam_fail_call = 1;
+        seam_fail_span = 1;
+        seam_fail_errno = ESRCH;
+        result = find_process_by_name("busy");
+        seam_active = 0;
+        seam_fail_call = 0;
+        seam_fail_errno = 0;
+        seam_reset();
+    }
+    assert(kill(child, SIGKILL) == 0);
+    waited = waitpid(child, &status, 0);
+    assert(waited == child);
+    free(frame);
+
+    assert(linked);
+    assert(result == child);
+}
+
+/**
  * @brief Drive a run whose target exists but refuses every signal
  *
  * @param write_fd Where the child's stderr and its final report go
@@ -25816,6 +25888,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_finder_lookup_failures_reported_only_in_verbose);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
+    RUN_TEST(test_find_by_name_fallback_ignores_vanished_ancestor);
     RUN_TEST(test_process_has_other_name_nonfinite_start_is_unknown);
     RUN_TEST(test_process_finder_find_by_name);
     RUN_TEST(test_process_finder_find_by_name_self);
