@@ -22616,9 +22616,9 @@ static void test_process_set_start_time_matches_rejects_nonfinite(void) {
  *       they never match. start_time_is_known() is the explicit predicate.
  */
 static void test_start_time_is_known_classifies_readings(void) {
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
-    double inf_value = 1.0 / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
+    double inf_value = 1.0 / zero_den;
     int zero_known, finite_known, unknown_known, negative_known;
     int pos_inf_known, neg_inf_known, nan_known;
 
@@ -22651,8 +22651,8 @@ static void test_process_set_nonfinite_scan_start_is_unreadable(void) {
     struct seam_proc *frame =
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = (pid_t)4260;
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     const struct process *tracked;
     int ret, start_unknown, target_unknown, members;
 
@@ -22709,8 +22709,8 @@ static void test_process_set_nonfinite_expected_start_is_ignored(void) {
     struct seam_proc *frame =
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = (pid_t)4261;
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     const struct process *tracked;
     int ret, target_matches, tracked_matches;
 
@@ -22752,8 +22752,8 @@ static void test_process_set_nonfinite_scan_start_keeps_suspension(void) {
     struct seam_proc *frame =
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = (pid_t)4262;
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     struct process *tracked;
     int ret, still_known;
 
@@ -22803,8 +22803,8 @@ static void test_process_set_nonfinite_identity_fails_open_sigcont(void) {
     struct seam_proc *frame =
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = (pid_t)4263;
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     int ret, cont_before, cont_after;
 
     assert(frame != NULL);
@@ -22848,8 +22848,8 @@ static void test_record_stopped_pid_nonfinite_identity_keeps_known(void) {
     struct seam_proc *frame =
         (struct seam_proc *)malloc(sizeof(struct seam_proc));
     const pid_t child = (pid_t)4264;
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     const struct stopped_pid_record *rec;
     int ret, identity_kept, resume_result, cont_before, cont_after;
 
@@ -25279,8 +25279,8 @@ static void test_process_has_other_name_truncated_is_unknown(void) {
  */
 static void test_process_has_other_name_nonfinite_start_is_unknown(void) {
     struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
-    volatile double zero = 0.0;
-    double nan_value = zero / zero;
+    volatile double zero_num = 0.0, zero_den = 0.0;
+    double nan_value = zero_num / zero_den;
     double start_time = 9999.0;
     int result, unknown;
 
