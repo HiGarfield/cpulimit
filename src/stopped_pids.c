@@ -50,11 +50,11 @@ static int undo_unrecorded_suspension(pid_t pid, double start_time) {
     if (pid <= 1) {
         return RECORD_STOPPED_RESUMED;
     }
-    if (!start_time_matches(start_time, UNKNOWN_START_TIME)) {
+    if (start_time_is_known(start_time)) {
         double current;
         current = get_process_start_time(pid);
         /* A different known owner means the suspended process is gone. */
-        if (!start_time_matches(current, UNKNOWN_START_TIME) &&
+        if (start_time_is_known(current) &&
             !start_time_matches(current, start_time)) {
             return RECORD_STOPPED_RESUMED;
         }
@@ -70,6 +70,9 @@ int stopped_pids_record(struct list *stopped_pids, pid_t pid,
     struct stopped_pid_record *rec;
     struct list_node *node;
 
+    if (!start_time_is_known(start_time)) {
+        start_time = UNKNOWN_START_TIME;
+    }
     if (stopped_pids == NULL) {
         return undo_unrecorded_suspension(pid, start_time);
     }
@@ -79,8 +82,8 @@ int stopped_pids_record(struct list *stopped_pids, pid_t pid,
         rec = (struct stopped_pid_record *)node->data;
         if (rec != NULL && rec->pid == pid) {
             /* An unreadable update cannot invalidate a known identity. */
-            if (!start_time_matches(start_time, UNKNOWN_START_TIME) ||
-                start_time_matches(rec->start_time, UNKNOWN_START_TIME)) {
+            if (start_time_is_known(start_time) ||
+                !start_time_is_known(rec->start_time)) {
                 rec->start_time = start_time;
             }
             return 0;
@@ -129,10 +132,10 @@ int stopped_pids_resume_departed(struct list *stopped_pids,
         if (find_process_in_list_by_pid(active_members, pid) == NULL) {
             int resumed = 1;
             /* Recheck the start time so a recycled PID is not resumed. */
-            if (!start_time_matches(rec->start_time, UNKNOWN_START_TIME)) {
+            if (start_time_is_known(rec->start_time)) {
                 double current = get_process_start_time(pid);
                 /* A changed start time proves the PID owner was replaced. */
-                if (!start_time_matches(current, UNKNOWN_START_TIME) &&
+                if (start_time_is_known(current) &&
                     !start_time_matches(current, rec->start_time)) {
                     resumed = 0;
                 }

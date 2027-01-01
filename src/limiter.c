@@ -240,10 +240,9 @@ static void limit_and_resume_target(const struct cpulimit_cfg *cfg,
      * fallback must only run when both readings positively name the same
      * process; an unreadable reading could belong to a recycled PID. */
     current_start = get_process_start_time(found_pid);
-    identity_confirmed =
-        !start_time_matches(target_start_time, UNKNOWN_START_TIME) &&
-        !start_time_matches(current_start, UNKNOWN_START_TIME) &&
-        start_time_matches(current_start, target_start_time);
+    identity_confirmed = start_time_is_known(target_start_time) &&
+                         start_time_is_known(current_start) &&
+                         start_time_matches(current_start, target_start_time);
     if (!identity_confirmed) {
         if (cfg->verbose) {
             fprintf(stderr,
@@ -394,8 +393,7 @@ int run_pid_or_exe_mode(const struct cpulimit_cfg *cfg) {
                     exit_status = EXIT_FAILURE;
                 }
             } else if (name_check < 0 ||
-                       (!pid_mode && start_time_matches(target_start_time,
-                                                        UNKNOWN_START_TIME))) {
+                       (!pid_mode && !start_time_is_known(target_start_time))) {
                 /* An unverified PID must not be limited. */
                 if (lazy_mode || cfg->verbose) {
                     fprintf(

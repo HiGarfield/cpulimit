@@ -106,7 +106,9 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
         return -1;
     }
     /* The resolution-time identity is the baseline for the first scan. */
-    proc_set->target_start_time = expected_start_time;
+    proc_set->target_start_time = start_time_is_known(expected_start_time)
+                                      ? expected_start_time
+                                      : UNKNOWN_START_TIME;
     if (update_process_set(proc_set) != 0 && !proc_set->target_replaced) {
         fprintf(stderr, "Failed to perform initial process group scan\n");
         close_process_set(proc_set);
@@ -118,11 +120,10 @@ int init_process_set(struct process_set *proc_set, pid_t target_pid,
         return -1;
     }
     /* Without a resolution-time reading, adopt the first scan's identity. */
-    if (start_time_matches(expected_start_time, UNKNOWN_START_TIME) &&
-        target_pid > 0) {
+    if (!start_time_is_known(proc_set->target_start_time) && target_pid > 0) {
         const struct process *target =
             find_in_process_table(proc_set->proc_table, target_pid);
-        if (target != NULL) {
+        if (target != NULL && start_time_is_known(target->start_time)) {
             proc_set->target_start_time = target->start_time;
         }
     }
@@ -265,10 +266,9 @@ static void update_existing_process_entry(struct process *proc,
     double elapsed_ms;
     double sample;
     int known_reuse;
-    known_reuse =
-        !start_time_matches(proc->start_time, UNKNOWN_START_TIME) &&
-        !start_time_matches(scan_proc->start_time, UNKNOWN_START_TIME) &&
-        !start_time_matches(proc->start_time, scan_proc->start_time);
+    known_reuse = start_time_is_known(proc->start_time) &&
+                  start_time_is_known(scan_proc->start_time) &&
+                  !start_time_matches(proc->start_time, scan_proc->start_time);
     if (scan_proc->cpu_time < proc->cpu_time || known_reuse) {
         int was_suspended;
         double previous_start_time = proc->start_time;
@@ -369,6 +369,10 @@ int update_process_set(struct process_set *proc_set) {
 
     while ((scan_status = get_next_process(&iter, scan_proc)) == 0) {
         struct process *proc;
+        /* Treat invalid readings as unreadable identities. */
+        if (!start_time_is_known(scan_proc->start_time)) {
+            scan_proc->start_time = UNKNOWN_START_TIME;
+        }
         /* Never track cpulimit itself: SIGSTOP would halt the cleanup. */
         if (scan_proc->pid == self_pid) {
             continue;
@@ -378,9 +382,8 @@ int update_process_set(struct process_set *proc_set) {
             continue;
         }
         /* A recycled target PID empties the group for re-resolution. */
-        if (!start_time_matches(proc_set->target_start_time,
-                                UNKNOWN_START_TIME) &&
-            !start_time_matches(scan_proc->start_time, UNKNOWN_START_TIME) &&
+        if (start_time_is_known(proc_set->target_start_time) &&
+            start_time_is_known(scan_proc->start_time) &&
             scan_proc->pid == proc_set->target_pid &&
             !start_time_matches(scan_proc->start_time,
                                 proc_set->target_start_time)) {
@@ -417,10 +420,8 @@ int update_process_set(struct process_set *proc_set) {
             /* Adopt the identity on the target's first observed scan. */
             if (proc_set->target_pid > 0 &&
                 scan_proc->pid == proc_set->target_pid &&
-                start_time_matches(proc_set->target_start_time,
-                                   UNKNOWN_START_TIME) &&
-                !start_time_matches(scan_proc->start_time,
-                                    UNKNOWN_START_TIME)) {
+                !start_time_is_known(proc_set->target_start_time) &&
+                start_time_is_known(scan_proc->start_time)) {
                 proc_set->target_start_time = scan_proc->start_time;
             }
         } else {
@@ -590,14 +591,11 @@ int process_set_send_signal(struct process_set *proc_set, int sig,
             expected_start = proc->start_time;
             record = stopped_pids_find(proc_set->stopped_pids, pid);
             /* An outstanding record names the process we suspended. */
-            if (record != NULL &&
-                !start_time_matches(record->start_time, UNKNOWN_START_TIME)) {
+            if (record != NULL && start_time_is_known(record->start_time)) {
                 expected_start = record->start_time;
             }
-            expected_known =
-                !start_time_matches(expected_start, UNKNOWN_START_TIME);
-            signal_known =
-                !start_time_matches(signal_start, UNKNOWN_START_TIME);
+            expected_known = start_time_is_known(expected_start);
+            signal_known = start_time_is_known(signal_start);
             /*
              * SIGSTOP fails closed unless both identities are known and
              * equal. SIGCONT still goes out when an identity is unreadable,

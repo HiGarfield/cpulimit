@@ -108,6 +108,21 @@ int start_time_matches(double a, double b) {
 }
 
 /**
+ * @brief Tell whether a start-time reading names a real identity.
+ *
+ * @param value Start time in seconds, or UNKNOWN_START_TIME.
+ * @return 1 when value is a finite non-negative reading, 0 for the unknown
+ *         sentinel or an invalid reading (negative, NaN or infinite).
+ *
+ * @note Real start times are non-negative. Consumers that need a usable
+ *       identity must use this predicate instead of comparing against
+ *       UNKNOWN_START_TIME, because a non-finite value never matches.
+ */
+int start_time_is_known(double value) {
+    return value >= 0.0 && value <= DBL_MAX;
+}
+
+/**
  * @brief Determine whether a PID satisfies the iterator filter.
  *
  * @param pid PID to evaluate.
@@ -177,7 +192,9 @@ double get_process_start_time(pid_t pid) {
     scan_rc = get_next_process(&iter, proc);
     while (scan_rc == 0) {
         if (proc->pid == pid) {
-            result = proc->start_time;
+            if (start_time_is_known(proc->start_time)) {
+                result = proc->start_time;
+            }
             break;
         }
         scan_rc = get_next_process(&iter, proc);

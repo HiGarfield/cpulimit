@@ -458,7 +458,9 @@ int process_has_other_name(pid_t pid, const char *process_name,
             other_name = -1;
         } else {
             if (start_time != NULL) {
-                *start_time = proc->start_time;
+                *start_time = start_time_is_known(proc->start_time)
+                                  ? proc->start_time
+                                  : UNKNOWN_START_TIME;
             }
             if (proc->command_truncated) {
                 /* A truncated argv[0] cannot confirm either outcome. */

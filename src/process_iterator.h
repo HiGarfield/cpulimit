@@ -378,6 +378,19 @@ void report_process_read_error(int result, const char *context);
 int start_time_matches(double a, double b);
 
 /**
+ * @brief Tell whether a start-time reading names a real identity.
+ *
+ * @param value Start time in seconds, or UNKNOWN_START_TIME.
+ * @return 1 when value is a finite non-negative reading, 0 for the unknown
+ *         sentinel or an invalid reading (negative, NaN or infinite).
+ *
+ * @note Real start times are non-negative. Consumers that need a usable
+ *       identity must use this predicate instead of comparing against
+ *       UNKNOWN_START_TIME, because a non-finite value never matches.
+ */
+int start_time_is_known(double value);
+
+/**
  * @brief Read the start time of one process.
  *
  * @param pid PID to query.

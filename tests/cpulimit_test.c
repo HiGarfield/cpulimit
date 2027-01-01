@@ -22537,6 +22537,291 @@ static void test_process_set_start_time_matches_rejects_nonfinite(void) {
 }
 
 /**
+ * @brief Known-start-time classification must reject invalid readings
+ *
+ * @note Consumers used !start_time_matches(value, UNKNOWN_START_TIME) to
+ *       mean "usable identity", which is true for non-finite values because
+ *       they never match. start_time_is_known() is the explicit predicate.
+ */
+static void test_start_time_is_known_classifies_readings(void) {
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    double inf_value = 1.0 / zero;
+    int zero_known, finite_known, unknown_known, negative_known;
+    int pos_inf_known, neg_inf_known, nan_known;
+
+    zero_known = start_time_is_known(0.0);
+    finite_known = start_time_is_known(1000.0);
+    unknown_known = start_time_is_known(UNKNOWN_START_TIME);
+    negative_known = start_time_is_known(-2.0);
+    pos_inf_known = start_time_is_known(inf_value);
+    neg_inf_known = start_time_is_known(-inf_value);
+    nan_known = start_time_is_known(nan_value);
+
+    assert(zero_known == 1);
+    assert(finite_known == 1);
+    assert(unknown_known == 0);
+    assert(negative_known == 0);
+    assert(pos_inf_known == 0);
+    assert(neg_inf_known == 0);
+    assert(nan_known == 0);
+}
+
+/**
+ * @brief A non-finite scan start time must be treated as unreadable
+ *
+ * @note A NaN reading was stored as a known identity, so a later valid
+ *       reading could not prove continuity and the target baseline became
+ *       NaN as well. Invalid readings must stay UNKNOWN_START_TIME.
+ */
+static void test_process_set_nonfinite_scan_start_is_unreadable(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4260;
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    const struct process *tracked;
+    int ret, start_unknown, target_unknown, members;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = nan_value;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(ret == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+    start_unknown = start_time_matches(tracked->start_time, UNKNOWN_START_TIME);
+    target_unknown =
+        start_time_matches(proc_set.target_start_time, UNKNOWN_START_TIME);
+    assert(start_unknown);
+    assert(target_unknown);
+
+    /* A later valid reading cannot prove continuity of an unreadable one. */
+    frame[0].cpu_time = 10.0;
+    frame[0].start_time = 5000.0;
+    seam_push_frame(frame, 1);
+    ret = update_process_set(&proc_set);
+    assert(ret == 0);
+    members = (int)process_set_member_count(&proc_set);
+    assert(members == 1);
+    start_unknown = start_time_matches(tracked->start_time, UNKNOWN_START_TIME);
+    assert(start_unknown);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+}
+
+/**
+ * @brief A non-finite expected start time must not reject the initial scan
+ *
+ * @note init_process_set() compares the expected identity with the first
+ *       scan; a NaN expected value never matched, so it was treated as a
+ *       known different identity and the initial scan reported a replaced
+ *       target. An invalid expected reading must act as unknown.
+ */
+static void test_process_set_nonfinite_expected_start_is_ignored(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4261;
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    const struct process *tracked;
+    int ret, target_matches, tracked_matches;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = 5000.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0, nan_value);
+    assert(ret == 0);
+    target_matches = start_time_matches(proc_set.target_start_time, 5000.0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+    tracked_matches = start_time_matches(tracked->start_time, 5000.0);
+
+    seam_active = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+    assert(target_matches);
+    assert(tracked_matches);
+}
+
+/**
+ * @brief A non-finite rescan start time must not clear a suspension flag
+ *
+ * @note The reuse heuristic treated a NaN reading as a known different
+ *       identity and dropped suspended_by_us. An invalid reading must leave
+ *       the tracked identity and suspension state unchanged.
+ */
+static void test_process_set_nonfinite_scan_start_keeps_suspension(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4262;
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    struct process *tracked;
+    int ret, still_known;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = 1000.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_repeat_last = 1;
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(ret == 0);
+    tracked = find_in_process_table(proc_set.proc_table, child);
+    assert(tracked != NULL);
+    tracked->suspended_by_us = 1;
+
+    frame[0].cpu_time = 10.0;
+    frame[0].start_time = nan_value;
+    seam_push_frame(frame, 1);
+    ret = update_process_set(&proc_set);
+    assert(ret == 0);
+    still_known = start_time_matches(tracked->start_time, 1000.0);
+    assert(still_known);
+    assert(tracked->suspended_by_us == 1);
+
+    seam_active = 0;
+    seam_repeat_last = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+}
+
+/**
+ * @brief A non-finite member identity must still receive SIGCONT
+ *
+ * @note SIGCONT fails open when an identity cannot be read, because a
+ *       suspended member must be resumed. A NaN start time was treated as
+ *       a known mismatching identity, so the resume was skipped.
+ */
+static void test_process_set_nonfinite_identity_fails_open_sigcont(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4263;
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    int ret, cont_before, cont_after;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = nan_value;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(ret == 0);
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = 2000.0;
+    cont_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGCONT);
+    process_set_send_signal(&proc_set, SIGCONT, 0);
+    cont_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGCONT);
+
+    seam_active = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+    assert((unsigned int)cont_after == (unsigned int)cont_before + 1U);
+}
+
+/**
+ * @brief A non-finite re-record must not replace a known suspension identity
+ *
+ * @note Updating a suspension record with NaN erased the known timestamp,
+ *       so the deferred resume later saw a mismatch and skipped SIGCONT.
+ *       An invalid reading is unreadable and must preserve the record.
+ */
+static void test_record_stopped_pid_nonfinite_identity_keeps_known(void) {
+    struct process_set proc_set;
+    struct seam_proc *frame =
+        (struct seam_proc *)malloc(sizeof(struct seam_proc));
+    const pid_t child = (pid_t)4264;
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    const struct stopped_pid_record *rec;
+    int ret, identity_kept, resume_result, cont_before, cont_after;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame[0].pid = child;
+    frame[0].ppid = 1;
+    frame[0].cpu_time = 0.0;
+    frame[0].start_time = 1000.0;
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    ret = init_process_set(&proc_set, child, 0, UNKNOWN_START_TIME);
+    assert(ret == 0);
+    ret = record_stopped_pid(&proc_set, child, 1000.0);
+    assert(ret == 0);
+    ret = record_stopped_pid(&proc_set, child, nan_value);
+    assert(ret == 0);
+    rec = stopped_pids_find(proc_set.stopped_pids, child);
+    assert(rec != NULL);
+    identity_kept = start_time_matches(rec->start_time, 1000.0);
+    clear_list(proc_set.proc_list);
+
+    seam_start_time_idx = 0;
+    seam_start_time_count = 1;
+    seam_start_time_queue[0] = 1000.0;
+    cont_before = seam_count_signals(seam_signals, (int)seam_signal_count,
+                                     child, SIGCONT);
+    resume_result = resume_stopped_pids(&proc_set, 0);
+    cont_after = seam_count_signals(seam_signals, (int)seam_signal_count, child,
+                                    SIGCONT);
+
+    seam_active = 0;
+    seam_reset();
+    ret = close_process_set(&proc_set);
+    assert(ret == 0);
+    free(frame);
+    assert(identity_kept);
+    assert(resume_result == 0);
+    assert((unsigned int)cont_after == (unsigned int)cont_before + 1U);
+}
+
+/**
  * @brief init_process_set() must return -1 (not exit) when a build step
  *        fails
  *
@@ -23389,6 +23674,12 @@ static void run_process_set_module_tests(void) {
     RUN_TEST(test_limit_process_prefers_replacement_over_scan_failure);
     RUN_TEST(test_process_set_start_time_matches_scales_tolerance);
     RUN_TEST(test_process_set_start_time_matches_rejects_nonfinite);
+    RUN_TEST(test_start_time_is_known_classifies_readings);
+    RUN_TEST(test_process_set_nonfinite_scan_start_is_unreadable);
+    RUN_TEST(test_process_set_nonfinite_expected_start_is_ignored);
+    RUN_TEST(test_process_set_nonfinite_scan_start_keeps_suspension);
+    RUN_TEST(test_process_set_nonfinite_identity_fails_open_sigcont);
+    RUN_TEST(test_record_stopped_pid_nonfinite_identity_keeps_known);
     RUN_TEST(test_process_set_resume_silent_when_pid_gone);
     RUN_TEST(test_process_set_init_fails_cleanly_on_scan_error);
     RUN_TEST(test_process_set_reports_incomplete_scan);
@@ -24908,6 +25199,41 @@ static void test_process_has_other_name_truncated_is_unknown(void) {
 }
 
 /**
+ * @brief A non-finite start time must not be published as an identity
+ *
+ * @note process_has_other_name() passed a NaN start time through to its
+ *       caller, which then treated it as a known mismatching identity. An
+ *       invalid reading must be reported as UNKNOWN_START_TIME.
+ */
+static void test_process_has_other_name_nonfinite_start_is_unknown(void) {
+    struct seam_proc *frame = (struct seam_proc *)malloc(sizeof(*frame));
+    volatile double zero = 0.0;
+    double nan_value = zero / zero;
+    double start_time = 9999.0;
+    int result, unknown;
+
+    assert(frame != NULL);
+    memset(frame, 0, sizeof(*frame));
+    frame->pid = (pid_t)SEAM_TARGET_PID;
+    frame->ppid = 1;
+    frame->start_time = nan_value;
+    strcpy(frame->command, "busy");
+
+    seam_reset();
+    seam_push_frame(frame, 1);
+    seam_active = 1;
+    result =
+        process_has_other_name((pid_t)SEAM_TARGET_PID, "busy", &start_time);
+    seam_active = 0;
+    seam_reset();
+    free(frame);
+
+    unknown = start_time_matches(start_time, UNKNOWN_START_TIME);
+    assert(result == 0);
+    assert(unknown == 1);
+}
+
+/**
  * @brief An entry for another PID cannot verify the requested process
  *
  * @note process_has_other_name() trusted the single-PID iterator to return
@@ -25490,6 +25816,7 @@ static void run_process_finder_module_tests(void) {
     RUN_TEST(test_finder_lookup_failures_reported_only_in_verbose);
     RUN_TEST(test_find_by_name_prefers_controllable_if_close_fails);
     RUN_TEST(test_find_by_name_keeps_every_candidate);
+    RUN_TEST(test_process_has_other_name_nonfinite_start_is_unknown);
     RUN_TEST(test_process_finder_find_by_name);
     RUN_TEST(test_process_finder_find_by_name_self);
     RUN_TEST(test_process_finder_find_by_name_symlink);
